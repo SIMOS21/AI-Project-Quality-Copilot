@@ -1,0 +1,143 @@
+name: ai-project-quality-copilot
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-quality_copilot}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init/001-enable-pgvector.sql:/docker-entrypoint-initdb.d/001-enable-pgvector.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-quality_copilot}
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-quality_copilot}
+      REDIS_URL: redis://redis:6379/0
+      RAW_STORAGE_ROOT: /app/storage/raw
+      MAX_UPLOAD_SIZE_BYTES: ${MAX_UPLOAD_SIZE_BYTES:-26214400}
+      MAX_ARCHIVE_ENTRIES: ${MAX_ARCHIVE_ENTRIES:-5000}
+      MAX_ARCHIVE_UNCOMPRESSED_BYTES: ${MAX_ARCHIVE_UNCOMPRESSED_BYTES:-104857600}
+      MAX_PDF_PAGES: ${MAX_PDF_PAGES:-2000}
+      MAX_DOCX_UNITS: ${MAX_DOCX_UNITS:-100000}
+      MAX_XLSX_SHEETS: ${MAX_XLSX_SHEETS:-200}
+      MAX_XLSX_ROWS: ${MAX_XLSX_ROWS:-100000}
+      MAX_EXTRACTED_CHARACTERS: ${MAX_EXTRACTED_CHARACTERS:-5000000}
+      CHUNK_SIZE_CHARS: ${CHUNK_SIZE_CHARS:-1200}
+      CHUNK_OVERLAP_CHARS: ${CHUNK_OVERLAP_CHARS:-150}
+      QUALITY_FRESHNESS_DAYS: ${QUALITY_FRESHNESS_DAYS:-90}
+      QUALITY_EVENT_WINDOW_DAYS: ${QUALITY_EVENT_WINDOW_DAYS:-30}
+      QUALITY_MAX_INGESTION_ERROR_RATE_PCT: ${QUALITY_MAX_INGESTION_ERROR_RATE_PCT:-10}
+      QUALITY_MAX_PROCESSING_FAILURE_RATE_PCT: ${QUALITY_MAX_PROCESSING_FAILURE_RATE_PCT:-10}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local_hash}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-local-hash-v1}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1024}
+      EMBEDDING_API_BASE_URL: ${EMBEDDING_API_BASE_URL:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_REQUEST_TIMEOUT_SECONDS: ${EMBEDDING_REQUEST_TIMEOUT_SECONDS:-30}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
+      EMBEDDING_MAX_CHUNKS_PER_RUN: ${EMBEDDING_MAX_CHUNKS_PER_RUN:-5000}
+      EMBEDDING_MAX_INPUT_CHARS: ${EMBEDDING_MAX_INPUT_CHARS:-20000}
+      RETRIEVAL_DEFAULT_TOP_K: ${RETRIEVAL_DEFAULT_TOP_K:-8}
+      RETRIEVAL_MAX_TOP_K: ${RETRIEVAL_MAX_TOP_K:-50}
+      RETRIEVAL_DEFAULT_CANDIDATE_K: ${RETRIEVAL_DEFAULT_CANDIDATE_K:-40}
+      RETRIEVAL_MAX_CANDIDATE_K: ${RETRIEVAL_MAX_CANDIDATE_K:-200}
+      RETRIEVAL_RRF_K: ${RETRIEVAL_RRF_K:-60}
+      RETRIEVAL_VECTOR_WEIGHT: ${RETRIEVAL_VECTOR_WEIGHT:-1}
+      RETRIEVAL_LEXICAL_WEIGHT: ${RETRIEVAL_LEXICAL_WEIGHT:-1}
+      RETRIEVAL_MAX_QUERY_CHARS: ${RETRIEVAL_MAX_QUERY_CHARS:-2000}
+      RETRIEVAL_MAX_RESULT_CHARS: ${RETRIEVAL_MAX_RESULT_CHARS:-5000}
+      RERANK_PROVIDER: ${RERANK_PROVIDER:-none}
+      RERANK_MODEL: ${RERANK_MODEL:-nvidia/llama-3.2-nemoretriever-500m-rerank-v2}
+      RERANK_API_BASE_URL: ${RERANK_API_BASE_URL:-}
+      RERANK_API_KEY: ${RERANK_API_KEY:-}
+      RERANK_REQUEST_TIMEOUT_SECONDS: ${RERANK_REQUEST_TIMEOUT_SECONDS:-30}
+      RERANK_MAX_CANDIDATES: ${RERANK_MAX_CANDIDATES:-50}
+      RERANK_MAX_PASSAGE_CHARS: ${RERANK_MAX_PASSAGE_CHARS:-20000}
+    volumes:
+      - raw_storage:/app/storage/raw
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -fsS http://127.0.0.1:8000/api/v1/health || exit 1
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          const http=require('http');
+          const req=http.get('http://127.0.0.1:3000/',res=>{
+            process.exit(res.statusCode>=200&&res.statusCode<400?0:1);
+          });
+          req.on('error',()=>process.exit(1));
+          req.setTimeout(4000,()=>{
+            req.destroy();
+            process.exit(1);
+          });
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  db_data:
+  redis_data:
+  raw_storage:
