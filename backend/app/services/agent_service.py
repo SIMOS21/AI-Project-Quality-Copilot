@@ -395,8 +395,13 @@ def _citation_from_result(result) -> dict[str, Any]:
         "page_number": context.chunk.page_number,
         "sheet_name": context.chunk.sheet_name,
         "section_title": context.chunk.section_title,
-        "score": result.fusion_score,
-        "year": _document_year(context.document.original_filename, quote),
+        "score": result.business_relevance,
+        "fusion_score": result.fusion_score,
+        "year": result.document_year,
+        "category": result.evidence_category,
+        "status_signals": list(result.status_signals),
+        "matched_terms": list(result.matched_terms),
+        "summary": result.evidence_summary,
         "quote": quote,
     }
 
@@ -411,7 +416,11 @@ def _record_professional_document_findings(
 ) -> tuple[set[str], list[str]]:
     grouped: dict[str, list[Any]] = {}
     for result in results:
-        category = _evidence_category(result.context.chunk.content)
+        category = (
+            result.evidence_category
+            if result.evidence_category in _CATEGORY_PROFILE
+            else _evidence_category(result.context.chunk.content)
+        )
         grouped.setdefault(category, []).append(result)
 
     categories: set[str] = set()
@@ -738,6 +747,12 @@ def run_quality_agent(
                     "years_covered": list(evidence_bundle.years_covered),
                     "coverage_gaps": list(evidence_bundle.coverage_gaps),
                     "diversity_applied": outcome.diversity_applied,
+                    "duplicates_removed": outcome.duplicates_removed,
+                    "low_quality_filtered": outcome.low_quality_filtered,
+                    "period_start": outcome.period_start,
+                    "period_end": outcome.period_end,
+                    "temporal_evolution_detected": outcome.temporal_evolution_detected,
+                    "status_distribution": outcome.status_distribution,
                 },
                 duration_ms=round(
                     (time.perf_counter() - retrieval_started) * 1000

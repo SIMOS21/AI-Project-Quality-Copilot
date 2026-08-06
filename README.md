@@ -1,34 +1,20 @@
 # AI Project Quality Copilot
 
-## Task 007G — Stabilisation de l’espace professionnel
+## Task 007H — Professional Evidence Explorer & RAG Reliability
 
-Task 007G adds an explicit release identity shared by the frontend and backend,
-prevents stale browser pages, preserves Agent mission drafts during a session,
-and guarantees a citation-safe deterministic Chat brief whenever professional
-retrieval found auditable evidence but the configured LLM returned invalid
-citations.
+Task 007H improves the enterprise RAG pipeline with deterministic business
+relevance scoring, near-duplicate removal, noisy OCR filtering, reliable
+document-year inference, evidence categories and lifecycle signals. The Search
+workspace now exposes filters, a temporal evidence view, source opening and CSV
+or Markdown evidence exports. Chat and Agents reuse the same ranked evidence.
 
 ```powershell
 .\scripts\start-dev.ps1 -ForceRebuild
-.\scripts\verify-task-007g.ps1
+.\scripts\verify-task-007h.ps1
 ```
 
-Both checks must report release `007G`. A different UI/API release means an old
+Both checks must report release `007H`. A different UI/API release means an old
 Docker image is still running.
-
-A web platform that helps project and quality teams evaluate project
-documentation, identify missing quality elements, detect risks, and
-produce evidence-based quality reports.
-
-This repository contains the validated foundation, hardened authentication
-and RBAC, project management, secure raw/bronze ingestion, curated/silver
-processing, deterministic technical-quality assessment, the professional
-Next.js frontend, incremental embeddings, hybrid retrieval, grounded RAG chat,
-the resilient LLM runtime, **Task 006E layout-aware document intelligence**, and
-**Task 007C controlled-agent UX polish** (safe Markdown tables, localized states,
-source metadata, and explicit approval/execution/rollback lifecycle). See
-`docs/ai/00_PROJECT_CONTEXT.md` for the full product scope and
-`docs/ai/01_ARCHITECTURE.md` for the target architecture.
 
 ## Stack
 

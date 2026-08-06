@@ -38,7 +38,7 @@ def test_health_response_reports_database_and_redis_ok(
     assert body["data"] == {
         "status": "ok",
         "service": "backend",
-        "release": "007G",
+        "release": "007H",
         "database": "ok",
         "redis": "ok",
     }

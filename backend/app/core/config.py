@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     # General
     app_name: str = Field(default="AI Project Quality Copilot API")
-    app_release: str = Field(default="007G", min_length=1, max_length=64)
+    app_release: str = Field(default="007H", min_length=1, max_length=64)
     environment: str = Field(default="development")
     api_v1_prefix: str = Field(default="/api/v1")
     debug: bool = Field(default=True)

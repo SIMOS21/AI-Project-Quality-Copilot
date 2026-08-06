@@ -55,11 +55,7 @@ def _years(value: str) -> list[str]:
 
 
 def _result_year(result: ScoredRetrievalResult) -> str | None:
-    filename_years = _years(result.context.document.original_filename)
-    if filename_years:
-        return filename_years[-1]
-    content_years = _years(result.context.chunk.content[:1_200])
-    return content_years[-1] if content_years else None
+    return str(result.document_year) if result.document_year is not None else None
 
 
 def build_evidence_queries(question: str) -> tuple[EvidenceQuery, ...]:
@@ -216,11 +212,9 @@ def _select_diverse_results(
             dimensions.setdefault(chunk_id, []).append(query.label)
             existing = by_chunk.get(chunk_id)
             existing_score = (
-                existing.rerank_score
-                if existing is not None and existing.rerank_score is not None
-                else existing.fusion_score if existing is not None else -1.0
+                existing.business_relevance if existing is not None else -1.0
             )
-            score = result.rerank_score if result.rerank_score is not None else result.fusion_score
+            score = result.business_relevance
             if existing is None or score > existing_score:
                 by_chunk[chunk_id] = result
         if results:
@@ -231,7 +225,7 @@ def _select_diverse_results(
     ranked = sorted(
         by_chunk.values(),
         key=lambda item: (
-            -(item.rerank_score if item.rerank_score is not None else item.fusion_score),
+            -item.business_relevance,
             str(item.context.chunk.id),
         ),
     )
@@ -393,6 +387,23 @@ def retrieve_professional_evidence(
         ),
         query_expansion_applied=any(item.query_expansion_applied for item in outcomes),
         diversity_applied=True,
+        duplicates_removed=sum(item.duplicates_removed for item in outcomes),
+        low_quality_filtered=sum(item.low_quality_filtered for item in outcomes),
+        period_start=min(
+            (item.period_start for item in outcomes if item.period_start is not None),
+            default=None,
+        ),
+        period_end=max(
+            (item.period_end for item in outcomes if item.period_end is not None),
+            default=None,
+        ),
+        temporal_evolution_detected=any(item.temporal_evolution_detected for item in outcomes),
+        status_distribution={
+            status: sum(item.status_distribution.get(status, 0) for item in outcomes)
+            for status in {
+                key for item in outcomes for key in item.status_distribution
+            }
+        },
         results=selected,
     )
     return ProfessionalEvidenceBundle(

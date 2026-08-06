@@ -51,6 +51,7 @@ class RetrievalCitation(BaseModel):
     page_number: int | None = None
     sheet_name: str | None = None
     section_title: str | None = None
+    document_year: int | None = Field(default=None, ge=1900, le=2100)
 
 
 class RetrievalScore(BaseModel):
@@ -58,13 +59,35 @@ class RetrievalScore(BaseModel):
     lexical_score: float | None = Field(default=None, ge=0.0)
     fusion_score: float = Field(ge=0.0, le=1.0)
     rerank_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    business_relevance: float = Field(ge=0.0, le=1.0)
+    noise_score: float = Field(ge=0.0, le=1.0)
 
 
 class RetrievalResultPublic(BaseModel):
     rank: int = Field(ge=1)
     content: str
+    evidence_summary: str
+    matched_terms: list[str] = Field(default_factory=list)
+    evidence_category: str
+    evidence_category_label: str
+    status_signals: list[str] = Field(default_factory=list)
+    status_labels: list[str] = Field(default_factory=list)
     citation: RetrievalCitation
     score: RetrievalScore
+
+
+class RetrievalTimelineEntry(BaseModel):
+    year: int | None = Field(default=None, ge=1900, le=2100)
+    document_id: uuid.UUID
+    filename: str
+    rank: int = Field(ge=1)
+    page_number: int | None = None
+    section_title: str | None = None
+    category: str
+    category_label: str
+    status_signals: list[str] = Field(default_factory=list)
+    status_labels: list[str] = Field(default_factory=list)
+    summary: str
 
 
 class RetrievalMeta(BaseModel):
@@ -85,10 +108,19 @@ class RetrievalMeta(BaseModel):
     temporal_anchors: list[str] = Field(default_factory=list)
     query_expansion_applied: bool = False
     diversity_applied: bool = False
+    duplicates_removed: int = Field(default=0, ge=0)
+    low_quality_filtered: int = Field(default=0, ge=0)
+    documents_covered: int = Field(default=0, ge=0)
+    years_covered: list[int] = Field(default_factory=list)
+    period_start: int | None = Field(default=None, ge=1900, le=2100)
+    period_end: int | None = Field(default=None, ge=1900, le=2100)
+    temporal_evolution_detected: bool = False
+    status_distribution: dict[str, int] = Field(default_factory=dict)
     elapsed_ms: float = Field(ge=0.0)
 
 
 class HybridSearchResponse(BaseModel):
     project_id: uuid.UUID
     results: list[RetrievalResultPublic]
+    timeline: list[RetrievalTimelineEntry] = Field(default_factory=list)
     meta: RetrievalMeta

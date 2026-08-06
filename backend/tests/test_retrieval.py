@@ -472,3 +472,132 @@ def test_expanded_search_improves_recall_and_diversifies_documents(
     assert "finance-2026.txt" in filenames
     assert data["meta"]["query_expansion_applied"] is True
     assert len(data["meta"]["query_variants"]) > 1
+
+
+def test_professional_rag_metadata_uses_document_year_not_historical_body_date(
+    client: TestClient,
+    db_session: Session,
+    make_user: MakeUser,
+    retrieval_settings: Settings,
+) -> None:
+    user, token, project_id = _project(
+        client, make_user, email="document-year@example.com"
+    )
+    _seed_document(
+        db_session,
+        project_id=project_id,
+        uploaded_by=user.id,
+        filename="07_Aide_Memoire_Mai_2025_FR.txt",
+        contents=(
+            "L'action prévue en 2019 reste retardée en 2025 et doit être accélérée.",
+        ),
+        source_kind=ChunkSourceKind.PAGE,
+    )
+
+    response = _search(
+        client,
+        token,
+        project_id,
+        {"query": "action retardée à accélérer", "mode": "lexical", "top_k": 5},
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    result = data["results"][0]
+    assert result["citation"]["document_year"] == 2025
+    assert data["meta"]["years_covered"] == [2025]
+    assert data["meta"]["period_start"] == 2025
+    assert data["meta"]["period_end"] == 2025
+    assert result["evidence_summary"]
+    assert result["score"]["business_relevance"] > 0
+    assert "delayed" in result["status_signals"]
+
+
+def test_professional_rag_removes_near_duplicates_and_keeps_auditable_summary(
+    client: TestClient,
+    db_session: Session,
+    make_user: MakeUser,
+    retrieval_settings: Settings,
+) -> None:
+    user, token, project_id = _project(
+        client, make_user, email="dedup-rag@example.com"
+    )
+    _seed_document(
+        db_session,
+        project_id=project_id,
+        uploaded_by=user.id,
+        filename="procurement-2026.txt",
+        contents=(
+            "Le module de passation des marchés reste incomplet et retardé. "
+            "La gestion des contrats doit être accélérée.",
+            "Le module de passation des marchés reste incomplet et retardé. "
+            "La gestion des contrats doit être accélérée rapidement.",
+            "Le reporting financier est disponible.",
+        ),
+        source_kind=ChunkSourceKind.PAGE,
+    )
+
+    response = _search(
+        client,
+        token,
+        project_id,
+        {
+            "query": "module de passation des marchés incomplet retardé",
+            "mode": "lexical",
+            "top_k": 5,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["meta"]["duplicates_removed"] >= 1
+    assert len(data["results"]) >= 1
+    assert data["results"][0]["evidence_category"] == "procurement"
+    assert data["results"][0]["matched_terms"]
+    assert data["timeline"]
+
+
+def test_business_relevance_prioritizes_direct_evidence_over_generic_mentions(
+    client: TestClient,
+    db_session: Session,
+    make_user: MakeUser,
+    retrieval_settings: Settings,
+) -> None:
+    user, token, project_id = _project(
+        client, make_user, email="business-rank@example.com"
+    )
+    _seed_document(
+        db_session,
+        project_id=project_id,
+        uploaded_by=user.id,
+        filename="generic-2025.txt",
+        contents=("Le programme comprend plusieurs modules et activités générales.",),
+    )
+    _seed_document(
+        db_session,
+        project_id=project_id,
+        uploaded_by=user.id,
+        filename="procurement-2026.txt",
+        contents=(
+            "Le module de passation des marchés et de gestion des contrats reste "
+            "incomplet, ce qui retarde le pilotage des achats.",
+        ),
+    )
+
+    response = _search(
+        client,
+        token,
+        project_id,
+        {
+            "query": "module passation des marchés gestion contrats incomplet",
+            "mode": "lexical",
+            "top_k": 5,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    results = response.json()["data"]["results"]
+    assert results[0]["citation"]["filename"] == "procurement-2026.txt"
+    assert results[0]["score"]["business_relevance"] >= results[-1]["score"][
+        "business_relevance"
+    ]

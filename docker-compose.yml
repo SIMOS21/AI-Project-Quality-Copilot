@@ -51,7 +51,7 @@ services:
       # Development fallback only. Override JWT_SECRET_KEY in the root .env
       # for any shared or production-like environment.
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-placeholder-9R8ru1Kc_HpUMt8DcBlszvqeaXvTXYqVfpG_73T95hNEtM0HSbl18fW3_41rOVYr}
-      APP_RELEASE: ${APP_RELEASE:-007G}
+      APP_RELEASE: ${APP_RELEASE:-007H}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-quality_copilot}
       REDIS_URL: redis://redis:6379/0
       RAW_STORAGE_ROOT: /app/storage/raw
@@ -160,11 +160,11 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
-        NEXT_PUBLIC_APP_RELEASE: ${APP_RELEASE:-007G}
+        NEXT_PUBLIC_APP_RELEASE: ${APP_RELEASE:-007H}
     restart: unless-stopped
     environment:
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
-      NEXT_PUBLIC_APP_RELEASE: ${APP_RELEASE:-007G}
+      NEXT_PUBLIC_APP_RELEASE: ${APP_RELEASE:-007H}
     ports:
       - "3000:3000"
     depends_on:

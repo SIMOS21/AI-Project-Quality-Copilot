@@ -255,6 +255,7 @@ export interface RetrievalCitation {
   page_number?: number | null;
   sheet_name?: string | null;
   section_title?: string | null;
+  document_year?: number | null;
 }
 
 export interface RetrievalScore {
@@ -262,13 +263,35 @@ export interface RetrievalScore {
   lexical_score?: number | null;
   fusion_score: number;
   rerank_score?: number | null;
+  business_relevance: number;
+  noise_score: number;
 }
 
 export interface RetrievalResult {
   rank: number;
   content: string;
+  evidence_summary: string;
+  matched_terms: string[];
+  evidence_category: string;
+  evidence_category_label: string;
+  status_signals: string[];
+  status_labels: string[];
   citation: RetrievalCitation;
   score: RetrievalScore;
+}
+
+export interface RetrievalTimelineEntry {
+  year?: number | null;
+  document_id: string;
+  filename: string;
+  rank: number;
+  page_number?: number | null;
+  section_title?: string | null;
+  category: string;
+  category_label: string;
+  status_signals: string[];
+  status_labels: string[];
+  summary: string;
 }
 
 export interface RetrievalMeta {
@@ -289,12 +312,21 @@ export interface RetrievalMeta {
   temporal_anchors: string[];
   query_expansion_applied: boolean;
   diversity_applied: boolean;
+  duplicates_removed: number;
+  low_quality_filtered: number;
+  documents_covered: number;
+  years_covered: number[];
+  period_start?: number | null;
+  period_end?: number | null;
+  temporal_evolution_detected: boolean;
+  status_distribution: Record<string, number>;
   elapsed_ms: number;
 }
 
 export interface HybridSearchResponse {
   project_id: string;
   results: RetrievalResult[];
+  timeline: RetrievalTimelineEntry[];
   meta: RetrievalMeta;
 }
 

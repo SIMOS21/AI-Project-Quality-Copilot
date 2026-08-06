@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -18,12 +16,16 @@ from app.models.document import ChunkSourceKind, DocumentType
 from app.models.user import User
 from app.repositories.retrieval_repository import CandidateScore, ChunkContext, RetrievalRepository
 from app.reranking.factory import get_reranker
+from app.retrieval.evidence_analysis import (
+    analyze_evidence,
+    jaccard_similarity,
+    token_shingles,
+)
 from app.retrieval.query_planner import QueryPlan, plan_query
 from app.schemas.retrieval import RetrievalMode
 from app.services.project_service import get_project
 
 logger = get_logger(__name__)
-_WHITESPACE_RE = re.compile(r"\s+")
 
 
 class RetrievalServiceError(Exception):
@@ -48,6 +50,15 @@ class ScoredRetrievalResult:
     lexical_score: float | None
     fusion_score: float
     rerank_score: float | None
+    business_relevance: float
+    evidence_summary: str
+    matched_terms: tuple[str, ...]
+    evidence_category: str
+    evidence_category_label: str
+    status_signals: tuple[str, ...]
+    status_labels: tuple[str, ...]
+    document_year: int | None
+    noise_score: float
 
 
 @dataclass(frozen=True)
@@ -71,6 +82,12 @@ class RetrievalOutcome:
     temporal_anchors: tuple[str, ...]
     query_expansion_applied: bool
     diversity_applied: bool
+    duplicates_removed: int
+    low_quality_filtered: int
+    period_start: int | None
+    period_end: int | None
+    temporal_evolution_detected: bool
+    status_distribution: dict[str, int]
     results: list[ScoredRetrievalResult]
 
 
@@ -105,11 +122,6 @@ def _add_ranked_candidates(
                 item.lexical_score if item.lexical_score is not None else 0.0,
                 candidate.score,
             )
-
-
-def _content_key(content: str) -> str:
-    normalized = _WHITESPACE_RE.sub(" ", content).strip().casefold()
-    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
 def _single_query_plan(query: str) -> QueryPlan:
@@ -150,6 +162,68 @@ def _diversify_hydrated(
     diversified = selected + deferred
     changed = [item[0].chunk_id for item in diversified[:top_k]] != [
         item[0].chunk_id for item in hydrated[:top_k]
+    ]
+    return diversified, changed
+
+
+def _deduplicate_scored(
+    results: list[ScoredRetrievalResult],
+) -> tuple[list[ScoredRetrievalResult], int]:
+    """Remove near-duplicate evidence while preserving cross-year evolution."""
+
+    kept: list[ScoredRetrievalResult] = []
+    signatures: list[tuple[ScoredRetrievalResult, set[tuple[str, ...]]]] = []
+    removed = 0
+    for result in results:
+        signature = token_shingles(result.context.chunk.content)
+        duplicate = False
+        for existing, existing_signature in signatures:
+            same_document = existing.context.document.id == result.context.document.id
+            same_year = (
+                existing.document_year is not None
+                and existing.document_year == result.document_year
+            )
+            threshold = 0.82 if same_document else 0.95 if same_year else 1.01
+            if threshold <= 1.0 and jaccard_similarity(signature, existing_signature) >= threshold:
+                duplicate = True
+                break
+        if duplicate:
+            removed += 1
+            continue
+        kept.append(result)
+        signatures.append((result, signature))
+    return kept, removed
+
+
+def _diversify_scored(
+    results: list[ScoredRetrievalResult],
+    *,
+    top_k: int,
+    max_per_document: int,
+) -> tuple[list[ScoredRetrievalResult], bool]:
+    if top_k <= 1 or max_per_document <= 0:
+        return results, False
+
+    selected: list[ScoredRetrievalResult] = []
+    deferred: list[ScoredRetrievalResult] = []
+    per_document: dict[uuid.UUID, int] = {}
+    per_year: dict[int, int] = {}
+    for result in results:
+        document_id = result.context.document.id
+        year = result.document_year
+        document_allowed = per_document.get(document_id, 0) < max_per_document
+        year_allowed = year is None or per_year.get(year, 0) < max(2, top_k // 3)
+        if document_allowed and year_allowed:
+            selected.append(result)
+            per_document[document_id] = per_document.get(document_id, 0) + 1
+            if year is not None:
+                per_year[year] = per_year.get(year, 0) + 1
+        else:
+            deferred.append(result)
+
+    diversified = selected + deferred
+    changed = [item.context.chunk.id for item in diversified[:top_k]] != [
+        item.context.chunk.id for item in results[:top_k]
     ]
     return diversified, changed
 
@@ -298,15 +372,10 @@ def search_project(
     )
 
     hydrated: list[tuple[_FusedCandidate, ChunkContext]] = []
-    seen_content: set[str] = set()
     for item in ordered:
         context = contexts.get(item.chunk_id)
         if context is None:
             continue
-        key = _content_key(context.chunk.content)
-        if key in seen_content:
-            continue
-        seen_content.add(key)
         hydrated.append((item, context))
 
     hydrated, diversity_applied = _diversify_hydrated(
@@ -348,25 +417,74 @@ def search_project(
         )
         diversity_applied = diversity_applied or rerank_diversity
 
-    final_results = [
-        ScoredRetrievalResult(
+    analyzed_results: list[ScoredRetrievalResult] = []
+    low_quality_filtered = 0
+    for item, context in hydrated:
+        analysis = analyze_evidence(
+            query=cleaned_query,
             context=context,
-            vector_similarity=item.vector_similarity,
-            lexical_score=item.lexical_score,
-            fusion_score=round(item.fusion_score, 8),
-            rerank_score=(
-                round(item.rerank_score, 8)
-                if item.rerank_score is not None
-                else None
-            ),
+            fusion_score=item.fusion_score,
+            rerank_score=item.rerank_score,
         )
-        for item, context in hydrated[:top_k]
-    ]
+        # Very noisy OCR fragments are excluded unless they are the only
+        # available candidates. Table chunks receive a more tolerant noise
+        # estimate in evidence_analysis.py.
+        if analysis.noise_score >= 0.86 and len(hydrated) - low_quality_filtered > top_k:
+            low_quality_filtered += 1
+            continue
+        analyzed_results.append(
+            ScoredRetrievalResult(
+                context=context,
+                vector_similarity=item.vector_similarity,
+                lexical_score=item.lexical_score,
+                fusion_score=round(item.fusion_score, 8),
+                rerank_score=(
+                    round(item.rerank_score, 8)
+                    if item.rerank_score is not None
+                    else None
+                ),
+                business_relevance=analysis.business_relevance,
+                evidence_summary=analysis.summary,
+                matched_terms=analysis.matched_terms,
+                evidence_category=analysis.category,
+                evidence_category_label=analysis.category_label,
+                status_signals=analysis.status_signals,
+                status_labels=analysis.status_labels,
+                document_year=analysis.document_year,
+                noise_score=analysis.noise_score,
+            )
+        )
+
+    analyzed_results.sort(
+        key=lambda result: (
+            -result.business_relevance,
+            -(result.rerank_score if result.rerank_score is not None else -1.0),
+            -result.fusion_score,
+            str(result.context.chunk.id),
+        )
+    )
+    deduplicated, duplicates_removed = _deduplicate_scored(analyzed_results)
+    deduplicated, business_diversity = _diversify_scored(
+        deduplicated,
+        top_k=top_k,
+        max_per_document=settings.retrieval_diversity_per_document,
+    )
+    diversity_applied = diversity_applied or business_diversity
+    final_results = deduplicated[:top_k]
+
+    years = sorted(
+        {result.document_year for result in final_results if result.document_year is not None}
+    )
+    status_distribution: dict[str, int] = {}
+    for result in final_results:
+        for signal in result.status_signals:
+            status_distribution[signal] = status_distribution.get(signal, 0) + 1
+    temporal_evolution_detected = len(years) >= 2 and len(status_distribution) >= 2
     elapsed_ms = round((time.perf_counter() - started) * 1000, 3)
     logger.info(
         "Project retrieval complete project_id=%s mode=%s variants=%s top_k=%s "
         "vector_candidates=%s lexical_candidates=%s results=%s diversity=%s "
-        "rerank=%s elapsed_ms=%s",
+        "rerank=%s duplicates_removed=%s low_quality_filtered=%s elapsed_ms=%s",
         project_id,
         mode.value,
         len(variants),
@@ -376,6 +494,8 @@ def search_project(
         len(final_results),
         diversity_applied,
         rerank_applied,
+        duplicates_removed,
+        low_quality_filtered,
         elapsed_ms,
     )
     return RetrievalOutcome(
@@ -398,5 +518,11 @@ def search_project(
         temporal_anchors=query_plan.temporal_anchors,
         query_expansion_applied=len(variants) > 1,
         diversity_applied=diversity_applied,
+        duplicates_removed=duplicates_removed,
+        low_quality_filtered=low_quality_filtered,
+        period_start=years[0] if years else None,
+        period_end=years[-1] if years else None,
+        temporal_evolution_detected=temporal_evolution_detected,
+        status_distribution=status_distribution,
         results=final_results,
     )

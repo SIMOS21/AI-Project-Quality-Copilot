@@ -13,6 +13,7 @@ import { MarkdownContent } from "@/components/ui/markdown-content";
 import { MetricCard } from "@/components/ui/metric-card";
 import { PageSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api/client";
+import { downloadDocumentVersion } from "@/lib/api/documents";
 import { getProject } from "@/lib/api/projects";
 import { searchProject } from "@/lib/api/retrieval";
 import type {
@@ -34,9 +35,12 @@ interface DocumentGroup {
   filename: string;
   version: number;
   documentType: string;
+  year: number | null;
   results: RetrievalResult[];
   best: RetrievalResult;
 }
+
+type RelevanceFilter = "all" | "strong" | "useful" | "exploratory";
 
 function sourceLocation(result: RetrievalResult): string {
   const citation = result.citation;
@@ -48,38 +52,61 @@ function sourceLocation(result: RetrievalResult): string {
   return `Passage ${citation.chunk_index + 1}`;
 }
 
-function rankingScore(result: RetrievalResult): number {
-  return result.score.rerank_score ?? result.score.fusion_score;
-}
-
-function rankingLabel(result: RetrievalResult): { label: string; tone: BadgeTone; detail: string } {
-  const hasVector = result.score.vector_similarity !== null && result.score.vector_similarity !== undefined;
-  const hasLexical = result.score.lexical_score !== null && result.score.lexical_score !== undefined;
-  if (result.rank <= 3 && hasVector && hasLexical) {
-    return { label: "Correspondance forte", tone: "green", detail: "Confirmée par les moteurs sémantique et lexical" };
+function rankingLabel(result: RetrievalResult): {
+  key: Exclude<RelevanceFilter, "all">;
+  label: string;
+  tone: BadgeTone;
+  detail: string;
+} {
+  const score = result.score.business_relevance;
+  const dualEngine =
+    result.score.vector_similarity !== null &&
+    result.score.vector_similarity !== undefined &&
+    result.score.lexical_score !== null &&
+    result.score.lexical_score !== undefined;
+  if (score >= 0.52 || (score >= 0.42 && dualEngine)) {
+    return {
+      key: "strong",
+      label: "Correspondance forte",
+      tone: "green",
+      detail: "La preuve couvre directement plusieurs termes de la question.",
+    };
   }
-  if (result.rank <= 8 && (hasVector || hasLexical)) {
-    return { label: "Correspondance utile", tone: "blue", detail: "À vérifier dans le contexte du document" };
+  if (score >= 0.24) {
+    return {
+      key: "useful",
+      label: "Correspondance utile",
+      tone: "blue",
+      detail: "La preuve est liée au sujet et doit être vérifiée dans son contexte.",
+    };
   }
-  return { label: "Piste exploratoire", tone: "amber", detail: "Résultat de rappel à confirmer" };
+  return {
+    key: "exploratory",
+    label: "Piste exploratoire",
+    tone: "amber",
+    detail: "Résultat de rappel : confirmation professionnelle recommandée.",
+  };
 }
 
-function cleanPreview(value: string, maxLength = 560): string {
-  const cleaned = value
-    .replace(/^\s*\|?\s*[-:]+(?:\s*\|\s*[-:]+)+\s*\|?\s*$/gm, " ")
-    .replace(/\|/g, " · ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength - 1).trim()}…` : cleaned;
+function scorePercent(value: number | null | undefined): string {
+  return value === null || value === undefined ? "—" : `${Math.round(value * 100)} %`;
 }
 
-function scoreText(value: number | null | undefined, decimals = 3): string {
-  return value === null || value === undefined ? "—" : value.toFixed(decimals);
+function downloadText(filename: string, content: string, type: string) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
-function yearFromResult(result: RetrievalResult): string | null {
-  const match = `${result.citation.filename} ${result.content.slice(0, 300)}`.match(/\b(?:19|20)\d{2}\b/);
-  return match?.[0] ?? null;
+function csvCell(value: unknown): string {
+  const text = String(value ?? "").replace(/\r?\n/g, " ");
+  return `"${text.replace(/"/g, '""')}"`;
 }
 
 export default function ProjectSearchPage() {
@@ -98,7 +125,11 @@ export default function ProjectSearchPage() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [view, setView] = useState<"documents" | "passages">("documents");
   const [selectedDocument, setSelectedDocument] = useState("all");
+  const [selectedYear, setSelectedYear] = useState("all");
+  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [selectedRelevance, setSelectedRelevance] = useState<RelevanceFilter>("all");
   const [expandedDocuments, setExpandedDocuments] = useState<Set<string>>(new Set());
+  const [sourceAction, setSourceAction] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -109,7 +140,9 @@ export default function ProjectSearchPage() {
       })
       .catch((error) => {
         if (active) {
-          setProjectError(error instanceof ApiError ? error.message : "Impossible de charger le projet.");
+          setProjectError(
+            error instanceof ApiError ? error.message : "Impossible de charger le projet.",
+          );
         }
       })
       .finally(() => {
@@ -122,41 +155,72 @@ export default function ProjectSearchPage() {
   }, [projectId]);
 
   const results = useMemo(() => response?.results ?? [], [response?.results]);
+  const years = useMemo(() => response?.meta.years_covered ?? [], [response?.meta.years_covered]);
+  const categories = useMemo(
+    () =>
+      [...new Map(results.map((item) => [item.evidence_category, item.evidence_category_label])).entries()]
+        .sort((left, right) => left[1].localeCompare(right[1], "fr")),
+    [results],
+  );
+
+  const filteredResults = useMemo(
+    () =>
+      results.filter((item) => {
+        if (selectedDocument !== "all" && item.citation.document_id !== selectedDocument) {
+          return false;
+        }
+        if (selectedYear !== "all" && String(item.citation.document_year ?? "") !== selectedYear) {
+          return false;
+        }
+        if (selectedCategory !== "all" && item.evidence_category !== selectedCategory) {
+          return false;
+        }
+        if (selectedRelevance !== "all" && rankingLabel(item).key !== selectedRelevance) {
+          return false;
+        }
+        return true;
+      }),
+    [results, selectedCategory, selectedDocument, selectedRelevance, selectedYear],
+  );
+
   const groups = useMemo<DocumentGroup[]>(() => {
     const grouped = new Map<string, RetrievalResult[]>();
-    for (const result of results) {
+    for (const result of filteredResults) {
       const rows = grouped.get(result.citation.document_id) ?? [];
       rows.push(result);
       grouped.set(result.citation.document_id, rows);
     }
     return [...grouped.entries()]
       .flatMap(([documentId, rows]) => {
-        const first = rows[0];
-        if (!first) return [];
-        const sortedRows = [...rows].sort((left, right) => left.rank - right.rank);
-        const best = sortedRows.reduce(
-          (currentBest, item) =>
-            rankingScore(item) > rankingScore(currentBest) ? item : currentBest,
-          first,
+        const sortedRows = [...rows].sort(
+          (left, right) => right.score.business_relevance - left.score.business_relevance,
         );
-        return [{
-          documentId,
-          filename: first.citation.filename,
-          version: first.citation.version_number,
-          documentType: first.citation.document_type,
-          results: sortedRows,
-          best,
-        }];
+        const first = sortedRows[0];
+        if (!first) return [];
+        return [
+          {
+            documentId,
+            filename: first.citation.filename,
+            version: first.citation.version_number,
+            documentType: first.citation.document_type,
+            year: first.citation.document_year ?? null,
+            results: sortedRows,
+            best: first,
+          },
+        ];
       })
-      .sort((left, right) => left.best.rank - right.best.rank);
-  }, [results]);
-  const filteredResults = useMemo(
-    () => selectedDocument === "all" ? results : results.filter((item) => item.citation.document_id === selectedDocument),
-    [results, selectedDocument],
-  );
-  const years = useMemo(
-    () => [...new Set(results.map(yearFromResult).filter((value): value is string => Boolean(value)))].sort(),
-    [results],
+      .sort((left, right) => right.best.score.business_relevance - left.best.score.business_relevance);
+  }, [filteredResults]);
+
+  const filteredTimeline = useMemo(
+    () =>
+      (response?.timeline ?? []).filter((item) => {
+        if (selectedDocument !== "all" && item.document_id !== selectedDocument) return false;
+        if (selectedYear !== "all" && String(item.year ?? "") !== selectedYear) return false;
+        if (selectedCategory !== "all" && item.category !== selectedCategory) return false;
+        return true;
+      }),
+    [response?.timeline, selectedCategory, selectedDocument, selectedYear],
   );
 
   async function submitSearch(value = query) {
@@ -169,6 +233,9 @@ export default function ProjectSearchPage() {
     setSearching(true);
     setSearchError(null);
     setSelectedDocument("all");
+    setSelectedYear("all");
+    setSelectedCategory("all");
+    setSelectedRelevance("all");
     setExpandedDocuments(new Set());
     try {
       const result = await searchProject(
@@ -179,7 +246,9 @@ export default function ProjectSearchPage() {
       setResponse(result.data);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
-      setSearchError(error instanceof ApiError ? error.message : "La recherche n’a pas pu être exécutée.");
+      setSearchError(
+        error instanceof ApiError ? error.message : "La recherche n’a pas pu être exécutée.",
+      );
     } finally {
       if (requestController.current === controller) {
         requestController.current = null;
@@ -204,9 +273,78 @@ export default function ProjectSearchPage() {
     });
   }
 
+  async function openSource(result: RetrievalResult) {
+    const key = result.citation.chunk_id;
+    setSourceAction(key);
+    try {
+      const downloaded = await downloadDocumentVersion(
+        projectId,
+        result.citation.document_id,
+        result.citation.version_number,
+        result.citation.filename,
+      );
+      const url = URL.createObjectURL(downloaded.blob);
+      const page = result.citation.page_number;
+      window.open(page ? `${url}#page=${page}` : url, "_blank", "noopener,noreferrer");
+      window.setTimeout(() => URL.revokeObjectURL(url), 120_000);
+    } finally {
+      setSourceAction(null);
+    }
+  }
+
+  function exportCsv() {
+    const header = [
+      "Rang",
+      "Document",
+      "Année",
+      "Emplacement",
+      "Catégorie",
+      "Statuts",
+      "Pertinence métier",
+      "Résumé de preuve",
+    ];
+    const rows = filteredResults.map((item) => [
+      item.rank,
+      item.citation.filename,
+      item.citation.document_year ?? "",
+      sourceLocation(item),
+      item.evidence_category_label,
+      item.status_labels.join("; "),
+      item.score.business_relevance,
+      item.evidence_summary,
+    ]);
+    downloadText(
+      `preuves-${projectId}.csv`,
+      [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n"),
+      "text/csv;charset=utf-8",
+    );
+  }
+
+  function exportMarkdown() {
+    const blocks = filteredResults.map(
+      (item) =>
+        `## ${item.citation.filename} — ${sourceLocation(item)}\n\n` +
+        `- Année : ${item.citation.document_year ?? "non déterminée"}\n` +
+        `- Catégorie : ${item.evidence_category_label}\n` +
+        `- Pertinence métier : ${scorePercent(item.score.business_relevance)}\n` +
+        `- Statuts : ${item.status_labels.join(", ") || "aucun signal"}\n\n` +
+        `${item.evidence_summary}\n`,
+    );
+    downloadText(
+      `dossier-preuves-${projectId}.md`,
+      `# Dossier de preuves\n\nQuestion : ${query}\n\n${blocks.join("\n")}`,
+      "text/markdown;charset=utf-8",
+    );
+  }
+
   if (projectLoading) return <PageSkeleton />;
   if (projectError || !project) {
-    return <ErrorState title="Recherche inaccessible" description={projectError ?? "Une erreur inattendue s’est produite."} />;
+    return (
+      <ErrorState
+        title="Recherche inaccessible"
+        description={projectError ?? "Une erreur inattendue s’est produite."}
+      />
+    );
   }
 
   return (
@@ -215,47 +353,43 @@ export default function ProjectSearchPage() {
 
       <Card className="overflow-hidden">
         <CardHeader
-          title="Recherche de preuves"
-          description="Retrouvez les faits, décisions, risques, responsables et échéances dans la base documentaire du projet."
-          action={<Badge tone="blue" dot>Hybride · citations vérifiables</Badge>}
+          title="Professional Evidence Explorer"
+          description="Retrouvez, classez et vérifiez les faits utiles à une décision professionnelle."
+          action={<Badge tone="blue" dot>RAG 007H · preuves explicables</Badge>}
         />
-        <div className="p-4 sm:p-5">
-          <div className="rounded-2xl border border-border bg-surface p-2 shadow-card focus-within:border-primary/30 focus-within:ring-4 focus-within:ring-primary/[0.06]">
-            <Textarea
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Exemple : quels jalons sont encore en retard en 2026 et quelles preuves le confirment ?"
-              rows={3}
-              className="min-h-24 resize-y border-0 shadow-none focus:ring-0"
-              aria-label="Question de recherche"
-            />
-            <div className="flex items-center justify-between gap-3 border-t border-border px-1 pt-2">
-              <details className="group">
-                <summary className="cursor-pointer list-none text-xs font-medium text-muted-foreground hover:text-foreground">
-                  <span className="inline-flex items-center gap-1.5"><Icon name="settings" size={14} /> Options avancées</span>
-                </summary>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Select value={mode} onChange={(event) => setMode(event.target.value as RetrievalMode)} className="w-48" aria-label="Mode de recherche">
-                    <option value="hybrid">Hybride recommandée</option>
-                    <option value="vector">Sémantique</option>
-                    <option value="lexical">Lexicale exacte</option>
-                  </Select>
-                  <Select value={String(topK)} onChange={(event) => setTopK(Number(event.target.value))} className="w-40" aria-label="Nombre de passages">
-                    <option value="8">8 passages</option>
-                    <option value="12">12 passages</option>
-                    <option value="20">20 passages</option>
-                  </Select>
-                  <label className="flex h-10 items-center gap-2 rounded-xl border border-border px-3 text-xs font-medium text-muted-foreground">
-                    <input type="checkbox" checked={rerank} onChange={(event) => setRerank(event.target.checked)} className="h-4 w-4 rounded border-border text-primary" />
-                    Second classement
-                  </label>
-                </div>
-              </details>
-              <Button onClick={() => void submitSearch()} loading={searching} disabled={query.trim().length < 2}>
-                <Icon name="search" size={16} /> Rechercher
-              </Button>
-            </div>
+        <div className="p-5 sm:p-6">
+          <Textarea
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={handleKeyDown}
+            rows={4}
+            placeholder="Ex. Quels modules restent incomplets, quels impacts cela crée-t-il et quelles preuves le démontrent ?"
+          />
+          <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <details className="group flex-1">
+              <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                <span className="inline-flex items-center gap-2"><Icon name="filter" size={14} />Options de récupération</span>
+              </summary>
+              <div className="mt-3 flex flex-wrap gap-3">
+                <Select value={mode} onChange={(event) => setMode(event.target.value as RetrievalMode)} className="w-52" aria-label="Mode de recherche">
+                  <option value="hybrid">Hybride recommandée</option>
+                  <option value="vector">Sémantique</option>
+                  <option value="lexical">Mots-clés</option>
+                </Select>
+                <Select value={topK} onChange={(event) => setTopK(Number(event.target.value))} className="w-40" aria-label="Nombre de passages">
+                  <option value="8">8 passages</option>
+                  <option value="12">12 passages</option>
+                  <option value="20">20 passages</option>
+                </Select>
+                <label className="flex h-10 items-center gap-2 rounded-xl border border-border px-3 text-xs font-medium text-muted-foreground">
+                  <input type="checkbox" checked={rerank} onChange={(event) => setRerank(event.target.checked)} className="h-4 w-4 rounded border-border text-primary" />
+                  Second classement
+                </label>
+              </div>
+            </details>
+            <Button onClick={() => void submitSearch()} loading={searching} disabled={query.trim().length < 2}>
+              <Icon name="search" size={16} /> Rechercher
+            </Button>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {suggestedQueries.map((suggestion) => (
@@ -274,47 +408,80 @@ export default function ProjectSearchPage() {
       ) : response ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <MetricCard label="Documents pertinents" value={groups.length} icon="file" description={`${results.length} passage(s) retenu(s)`} />
-            <MetricCard label="Périodes couvertes" value={years.length || "—"} icon="clock" tone="green" description={years.length ? years.join(" · ") : "Aucune année détectée"} />
+            <MetricCard label="Documents pertinents" value={response.meta.documents_covered} icon="file" description={`${results.length} preuve(s) après nettoyage`} />
+            <MetricCard label="Période documentaire" value={response.meta.period_start && response.meta.period_end ? `${response.meta.period_start}–${response.meta.period_end}` : "—"} icon="clock" tone="green" description={`${years.length} année(s) issue(s) des documents`} />
             <MetricCard label="Temps de recherche" value={`${Math.round(response.meta.elapsed_ms)} ms`} icon="trend" tone="blue" description={`${response.meta.fused_candidates} candidat(s) fusionné(s)`} />
-            <MetricCard label="Diversité documentaire" value={response.meta.diversity_applied ? "Active" : "Standard"} icon="layers" tone={response.meta.diversity_applied ? "green" : "neutral"} description="Évite qu’un seul document monopolise les résultats" />
+            <MetricCard label="Nettoyage RAG" value={response.meta.duplicates_removed + response.meta.low_quality_filtered} icon="layers" tone="green" description={`${response.meta.duplicates_removed} doublon(s), ${response.meta.low_quality_filtered} fragment(s) bruité(s)`} />
           </div>
+
+          {response.meta.temporal_evolution_detected && filteredTimeline.length > 1 ? (
+            <Card className="overflow-hidden">
+              <CardHeader title="Évolution documentaire détectée" description="Les sources couvrent plusieurs années et contiennent des statuts différents. Cette vue signale une évolution à vérifier, sans conclure automatiquement à une contradiction." action={<Badge tone="purple">Chronologie</Badge>} />
+              <div className="grid gap-3 p-5 md:grid-cols-2 xl:grid-cols-3">
+                {filteredTimeline.slice(0, 9).map((item, index) => (
+                  <div key={`${item.document_id}-${item.rank}-${index}`} className="rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone="blue">{item.year ?? "Année ?"}</Badge>
+                      <Badge tone="neutral">{item.category_label}</Badge>
+                      {item.status_labels.slice(0, 2).map((label) => <Badge key={label} tone={label === "Retardé" || label === "Annulé" ? "amber" : "green"}>{label}</Badge>)}
+                    </div>
+                    <p className="mt-3 line-clamp-2 text-xs font-semibold text-foreground">{item.filename}</p>
+                    <p className="mt-2 text-xs leading-5 text-muted-foreground">{item.summary}</p>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ) : null}
 
           <Card className="overflow-hidden">
             <CardHeader
-              title="Résultats exploitables"
-              description="Vue regroupée par document pour éviter une longue liste de fragments techniques."
+              title="Dossier de preuves exploitable"
+              description="Les passages sont dédupliqués, classés par pertinence métier et regroupés par document."
               action={
                 <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={exportCsv}><Icon name="download" size={14} /> CSV</Button>
+                  <Button size="sm" variant="outline" onClick={exportMarkdown}><Icon name="download" size={14} /> Markdown</Button>
                   <Button size="sm" variant={view === "documents" ? "primary" : "outline"} onClick={() => setView("documents")}>Par document</Button>
-                  <Button size="sm" variant={view === "passages" ? "primary" : "outline"} onClick={() => setView("passages")}>Tous les passages</Button>
+                  <Button size="sm" variant={view === "passages" ? "primary" : "outline"} onClick={() => setView("passages")}>Passages</Button>
                 </div>
               }
             />
-            <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap gap-2">
-                <Badge tone="green">{response.meta.query_variants.length} variante(s) exécutée(s)</Badge>
-                <Badge tone="blue">{groups.length} document(s)</Badge>
-                {years.length ? <Badge tone="neutral">{years.join(" · ")}</Badge> : null}
-              </div>
-              <Select value={selectedDocument} onChange={(event) => setSelectedDocument(event.target.value)} className="sm:w-72" aria-label="Filtrer par document">
+
+            <div className="grid gap-3 border-b border-border p-4 md:grid-cols-2 xl:grid-cols-4">
+              <Select value={selectedDocument} onChange={(event) => setSelectedDocument(event.target.value)} aria-label="Filtrer par document">
                 <option value="all">Tous les documents</option>
-                {groups.map((group) => <option key={group.documentId} value={group.documentId}>{group.filename}</option>)}
+                {[...new Map(results.map((item) => [item.citation.document_id, item.citation.filename])).entries()].map(([id, filename]) => <option key={id} value={id}>{filename}</option>)}
+              </Select>
+              <Select value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)} aria-label="Filtrer par année">
+                <option value="all">Toutes les années</option>
+                {years.map((year) => <option key={year} value={String(year)}>{year}</option>)}
+              </Select>
+              <Select value={selectedCategory} onChange={(event) => setSelectedCategory(event.target.value)} aria-label="Filtrer par catégorie">
+                <option value="all">Toutes les catégories</option>
+                {categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </Select>
+              <Select value={selectedRelevance} onChange={(event) => setSelectedRelevance(event.target.value as RelevanceFilter)} aria-label="Filtrer par pertinence">
+                <option value="all">Tous les niveaux</option>
+                <option value="strong">Correspondance forte</option>
+                <option value="useful">Correspondance utile</option>
+                <option value="exploratory">Piste exploratoire</option>
               </Select>
             </div>
+
             <details className="border-b border-border bg-muted/20 px-5 py-3">
               <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">Voir le plan technique de récupération</summary>
               <div className="mt-3 space-y-3 text-xs text-muted-foreground">
                 <div className="flex flex-wrap gap-2">{response.meta.query_variants.map((variant, index) => <span key={`${variant}-${index}`} className="rounded-lg border border-border bg-surface px-2.5 py-1.5">{variant}</span>)}</div>
                 {response.meta.expanded_terms.length ? <p><strong className="text-foreground">Termes associés :</strong> {response.meta.expanded_terms.join(" · ")}</p> : null}
+                <p><strong className="text-foreground">Statuts détectés :</strong> {Object.entries(response.meta.status_distribution).map(([key, count]) => `${key} (${count})`).join(" · ") || "aucun"}</p>
               </div>
             </details>
 
-            {results.length === 0 ? (
-              <EmptyState icon="search" title="Aucune preuve pertinente" description="Reformulez la question, utilisez un terme métier présent dans les documents ou augmentez le nombre de passages." />
+            {filteredResults.length === 0 ? (
+              <EmptyState icon="search" title="Aucune preuve avec ces filtres" description="Réinitialisez un filtre ou reformulez la question." />
             ) : view === "documents" ? (
               <div className="divide-y divide-border">
-                {groups.filter((group) => selectedDocument === "all" || group.documentId === selectedDocument).map((group) => {
+                {groups.map((group) => {
                   const ranking = rankingLabel(group.best);
                   const expanded = expandedDocuments.has(group.documentId);
                   const locations = [...new Set(group.results.map(sourceLocation))];
@@ -326,28 +493,39 @@ export default function ProjectSearchPage() {
                             <span className="grid h-8 w-8 place-items-center rounded-lg bg-primary-subtle text-primary"><Icon name="file" size={16} /></span>
                             <h3 className="min-w-0 truncate text-sm font-semibold text-foreground" title={group.filename}>{group.filename}</h3>
                             <Badge tone="neutral">v{group.version}</Badge>
+                            {group.year ? <Badge tone="blue">{group.year}</Badge> : null}
                             <Badge tone={ranking.tone}>{ranking.label}</Badge>
+                            <Badge tone="purple">{group.best.evidence_category_label}</Badge>
                           </div>
-                          <p className="mt-2 text-xs text-muted-foreground">{group.results.length} passage(s) · {locations.slice(0, 4).join(" · ")}</p>
-                          <p className="mt-3 text-sm leading-7 text-foreground">{cleanPreview(group.best.content)}</p>
-                          <p className="mt-2 text-[11px] text-muted-foreground">{ranking.detail}</p>
+                          <p className="mt-2 text-xs text-muted-foreground">{group.results.length} preuve(s) · {locations.slice(0, 4).join(" · ")}</p>
+                          <p className="mt-3 text-sm leading-7 text-foreground">{group.best.evidence_summary}</p>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {group.best.status_labels.map((label) => <Badge key={label} tone={label === "Retardé" || label === "Annulé" ? "amber" : "green"}>{label}</Badge>)}
+                            {group.best.matched_terms.slice(0, 6).map((term) => <Badge key={term} tone="neutral">{term}</Badge>)}
+                          </div>
+                          <p className="mt-2 text-[11px] text-muted-foreground">Pertinence métier {scorePercent(group.best.score.business_relevance)} · {ranking.detail}</p>
                         </div>
-                        <Button size="sm" variant="outline" onClick={() => toggleDocument(group.documentId)}>
-                          <Icon name="chevron-down"
-                            className={`transition-transform duration-200 ${
-                              expanded ? "rotate-180" : ""
-                            }`} size={14} /> {expanded ? "Réduire" : "Voir les preuves"}
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="sm" variant="outline" onClick={() => void openSource(group.best)} loading={sourceAction === group.best.citation.chunk_id}>
+                            <Icon name="external" size={14} /> Ouvrir la source
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => toggleDocument(group.documentId)}>
+                            <Icon name="chevron-down" size={14} className={`transition-transform duration-200 ${expanded ? "rotate-180" : ""}`} />
+                            {expanded ? "Réduire" : "Voir les preuves"}
+                          </Button>
+                        </div>
                       </div>
                       {expanded ? (
                         <div className="mt-5 space-y-3 border-t border-border pt-4">
                           {group.results.map((result) => (
                             <details key={result.citation.chunk_id} className="rounded-xl border border-border bg-muted/20 p-4">
                               <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3">
-                                <span className="flex items-center gap-2 text-xs font-semibold text-foreground"><Badge tone="blue">#{result.rank}</Badge>{sourceLocation(result)}</span>
-                                <span className="text-[10px] text-muted-foreground">RRF {scoreText(result.score.fusion_score)} · cosinus {scoreText(result.score.vector_similarity)}</span>
+                                <span className="flex items-center gap-2 text-xs font-semibold text-foreground"><Badge tone="blue">#{result.rank}</Badge>{sourceLocation(result)} · {result.evidence_category_label}</span>
+                                <span className="text-[10px] text-muted-foreground">Métier {scorePercent(result.score.business_relevance)} · RRF {scorePercent(result.score.fusion_score)} · bruit {scorePercent(result.score.noise_score)}</span>
                               </summary>
+                              <p className="mt-4 rounded-lg bg-surface p-3 text-sm leading-6 text-foreground">{result.evidence_summary}</p>
                               <MarkdownContent content={result.content} className="mt-4 text-foreground" />
+                              <Button size="sm" variant="ghost" className="mt-3" onClick={() => void openSource(result)} loading={sourceAction === result.citation.chunk_id}><Icon name="external" size={14} /> Ouvrir à la source</Button>
                             </details>
                           ))}
                         </div>
@@ -365,11 +543,15 @@ export default function ProjectSearchPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge tone="blue">#{result.rank}</Badge>
                         <span className="text-xs font-semibold text-foreground">{result.citation.filename}</span>
+                        {result.citation.document_year ? <Badge tone="neutral">{result.citation.document_year}</Badge> : null}
                         <Badge tone="neutral">{sourceLocation(result)}</Badge>
                         <Badge tone={ranking.tone}>{ranking.label}</Badge>
+                        <Badge tone="purple">{result.evidence_category_label}</Badge>
                       </div>
-                      <p className="mt-3 text-sm leading-7 text-foreground">{cleanPreview(result.content, 760)}</p>
+                      <p className="mt-3 text-sm leading-7 text-foreground">{result.evidence_summary}</p>
+                      <div className="mt-3 flex flex-wrap gap-2">{result.status_labels.map((label) => <Badge key={label} tone="amber">{label}</Badge>)}</div>
                       <details className="mt-3"><summary className="cursor-pointer text-xs font-medium text-primary">Afficher le passage complet</summary><MarkdownContent content={result.content} className="mt-3 text-foreground" /></details>
+                      <Button size="sm" variant="ghost" className="mt-3" onClick={() => void openSource(result)} loading={sourceAction === result.citation.chunk_id}><Icon name="external" size={14} /> Ouvrir la source</Button>
                     </article>
                   );
                 })}
@@ -378,7 +560,7 @@ export default function ProjectSearchPage() {
           </Card>
         </>
       ) : (
-        <EmptyState icon="search" title="Posez une question métier" description="Le système retournera les documents, passages et emplacements exacts qui peuvent être vérifiés par un professionnel." />
+        <EmptyState icon="search" title="Posez une question métier" description="Le système retournera un dossier de preuves, une chronologie et les emplacements vérifiables." />
       )}
     </div>
   );

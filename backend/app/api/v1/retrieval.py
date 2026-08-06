@@ -21,6 +21,7 @@ from app.schemas.retrieval import (
     RetrievalCitation,
     RetrievalMeta,
     RetrievalResultPublic,
+    RetrievalTimelineEntry,
     RetrievalScore,
 )
 from app.services.project_service import ProjectNotFoundError
@@ -116,6 +117,12 @@ def search(
             RetrievalResultPublic(
                 rank=rank,
                 content=chunk.content[: settings.retrieval_max_result_chars],
+                evidence_summary=item.evidence_summary,
+                matched_terms=list(item.matched_terms),
+                evidence_category=item.evidence_category,
+                evidence_category_label=item.evidence_category_label,
+                status_signals=list(item.status_signals),
+                status_labels=list(item.status_labels),
                 citation=RetrievalCitation(
                     chunk_id=chunk.id,
                     document_id=document.id,
@@ -128,6 +135,7 @@ def search(
                     page_number=chunk.page_number,
                     sheet_name=chunk.sheet_name,
                     section_title=chunk.section_title,
+                    document_year=item.document_year,
                 ),
                 score=RetrievalScore(
                     vector_similarity=(
@@ -142,14 +150,42 @@ def search(
                     ),
                     fusion_score=item.fusion_score,
                     rerank_score=item.rerank_score,
+                    business_relevance=item.business_relevance,
+                    noise_score=item.noise_score,
                 ),
             )
         )
+
+    timeline = [
+        RetrievalTimelineEntry(
+            year=item.document_year,
+            document_id=item.context.document.id,
+            filename=item.context.document.original_filename,
+            rank=rank,
+            page_number=item.context.chunk.page_number,
+            section_title=item.context.chunk.section_title,
+            category=item.evidence_category,
+            category_label=item.evidence_category_label,
+            status_signals=list(item.status_signals),
+            status_labels=list(item.status_labels),
+            summary=item.evidence_summary,
+        )
+        for rank, item in sorted(
+            enumerate(outcome.results, start=1),
+            key=lambda pair: (
+                pair[1].document_year is None,
+                pair[1].document_year or 9999,
+                pair[0],
+            ),
+        )
+        if item.status_signals or item.document_year is not None
+    ]
 
     return ResponseEnvelope(
         data=HybridSearchResponse(
             project_id=outcome.project_id,
             results=results,
+            timeline=timeline,
             meta=RetrievalMeta(
                 mode=outcome.mode,
                 top_k=outcome.top_k,
@@ -168,6 +204,20 @@ def search(
                 temporal_anchors=list(outcome.temporal_anchors),
                 query_expansion_applied=outcome.query_expansion_applied,
                 diversity_applied=outcome.diversity_applied,
+                duplicates_removed=outcome.duplicates_removed,
+                low_quality_filtered=outcome.low_quality_filtered,
+                documents_covered=len({item.context.document.id for item in outcome.results}),
+                years_covered=sorted(
+                    {
+                        item.document_year
+                        for item in outcome.results
+                        if item.document_year is not None
+                    }
+                ),
+                period_start=outcome.period_start,
+                period_end=outcome.period_end,
+                temporal_evolution_detected=outcome.temporal_evolution_detected,
+                status_distribution=outcome.status_distribution,
                 elapsed_ms=outcome.elapsed_ms,
             ),
         )

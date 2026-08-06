@@ -226,11 +226,21 @@ def _source_block(rank: int, result: ScoredRetrievalResult) -> str:
         attributes.append(f'sheet="{escape(chunk.sheet_name, quote=True)}"')
     if chunk.section_title:
         attributes.append(f'section="{escape(chunk.section_title, quote=True)}"')
-    year_match = re.search(r"\b(?:19|20)\d{2}\b", document.original_filename)
-    if year_match:
-        attributes.append(f'year="{year_match.group(0)}"')
+    if result.document_year is not None:
+        attributes.append(f'year="{result.document_year}"')
+    attributes.append(f'category="{escape(result.evidence_category, quote=True)}"')
+    attributes.append(f'business_relevance="{result.business_relevance:.4f}"')
+    if result.status_signals:
+        attributes.append(
+            f'status="{escape(",".join(result.status_signals), quote=True)}"'
+        )
+    safe_summary = escape(result.evidence_summary, quote=False)
     safe_content = escape(chunk.content, quote=False)
-    return f"<source {' '.join(attributes)}>\n<content>{safe_content}</content>\n</source>"
+    return (
+        f"<source {' '.join(attributes)}>\n"
+        f"<summary>{safe_summary}</summary>\n"
+        f"<content>{safe_content}</content>\n</source>"
+    )
 
 
 def _validated_source_ranks(text: str, source_count: int) -> list[int] | None:
@@ -320,6 +330,12 @@ def _retrieval_metadata(outcome: RetrievalOutcome) -> dict:
         "temporal_anchors": list(outcome.temporal_anchors),
         "query_expansion_applied": outcome.query_expansion_applied,
         "diversity_applied": outcome.diversity_applied,
+        "duplicates_removed": outcome.duplicates_removed,
+        "low_quality_filtered": outcome.low_quality_filtered,
+        "period_start": outcome.period_start,
+        "period_end": outcome.period_end,
+        "temporal_evolution_detected": outcome.temporal_evolution_detected,
+        "status_distribution": outcome.status_distribution,
         "cache_hit": False,
     }
 
@@ -393,9 +409,7 @@ def _snapshot(rank: int, result: ScoredRetrievalResult) -> CachedCitationSnapsho
         section_title=chunk.section_title,
         quote=quote,
         score=(
-            result.rerank_score
-            if result.rerank_score is not None
-            else result.fusion_score
+            result.business_relevance
         ),
     )
 
@@ -632,6 +646,39 @@ def _generate_from_sources(
     ranks = _validated_source_ranks(completion.text, len(included_results))
     repaired = False
 
+    professional_fallback_allowed = bundle is not None and (
+        len(bundle.analysis_queries) > 1
+        or len(bundle.documents_covered) > 1
+        or len(bundle.years_covered) > 1
+    )
+    # Avoid a second remote LLM call when the first answer contains no usable
+    # citations at all. In that case the deterministic evidence brief is both
+    # faster and safer than asking the provider to rewrite an ungrounded answer.
+    no_citation_tokens = not _CITATION_RE.search(completion.text)
+    if ranks is None and professional_fallback_allowed and (
+        no_citation_tokens or completion.text.strip() == INSUFFICIENT_EVIDENCE_MESSAGE
+    ):
+        fallback_answer, fallback_ranks = _deterministic_grounded_fallback(
+            question=question,
+            included_results=included_results,
+            answer_mode=answer_mode,
+            bundle=bundle,
+        )
+        if fallback_ranks:
+            return GeneratedAnswer(
+                answer=fallback_answer,
+                grounded=True,
+                snapshots=[
+                    _snapshot(rank, included_results[rank - 1])
+                    for rank in fallback_ranks
+                ],
+                completion=completion,
+                citation_repaired=False,
+                cache_hit=False,
+                cache_similarity=None,
+                grounding_failure_reason="deterministic_grounded_fallback",
+            )
+
     for _ in range(settings.chat_citation_repair_attempts):
         if ranks is not None:
             break
@@ -652,12 +699,10 @@ def _generate_from_sources(
         # trusted when its citations are missing or invalid. For professional
         # retrieval, however, we can still return a safe deterministic brief that
         # quotes only retrieved passages and creates citations from database IDs.
-        professional_fallback_allowed = bundle is not None and (
-            len(bundle.analysis_queries) > 1
-            or len(bundle.documents_covered) > 1
-            or len(bundle.years_covered) > 1
-        )
-        if professional_fallback_allowed or completion.text.strip() == INSUFFICIENT_EVIDENCE_MESSAGE:
+        if (
+            professional_fallback_allowed
+            or completion.text.strip() == INSUFFICIENT_EVIDENCE_MESSAGE
+        ):
             fallback_answer, fallback_ranks = _deterministic_grounded_fallback(
                 question=question,
                 included_results=included_results,

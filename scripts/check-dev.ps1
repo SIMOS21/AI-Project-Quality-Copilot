@@ -3,7 +3,7 @@ $ErrorActionPreference = "Continue"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 $ExitCode = 0
-$ExpectedRelease = if ($env:APP_RELEASE) { $env:APP_RELEASE } else { "007G" }
+$ExpectedRelease = if ($env:APP_RELEASE) { $env:APP_RELEASE } else { "007H" }
 Write-Host "== docker compose ps =="
 docker compose ps
 if ($LASTEXITCODE -ne 0) { $ExitCode = 1 }
