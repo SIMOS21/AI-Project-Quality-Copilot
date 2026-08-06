@@ -1,0 +1,42 @@
+{
+  "document": "docs/ai/fixtures/Dossier_Projet_NOVA_CRM_Atlas_Distribution.pdf",
+  "expected_page_count": 8,
+  "cases": [
+    {
+      "id": "incident-i021",
+      "query": "I-021",
+      "expected_page": 5,
+      "required_terms": ["I-021", "Superviseur Agence", "Youssef Benjelloun"]
+    },
+    {
+      "id": "change-cr14",
+      "query": "CR-14",
+      "expected_page": 6,
+      "required_terms": ["CR-14", "phase 2"]
+    },
+    {
+      "id": "budget-total",
+      "query": "budget total du projet",
+      "expected_page": 4,
+      "required_terms": ["8 400 000", "4 920 000", "3 480 000"]
+    },
+    {
+      "id": "go-live-date",
+      "query": "date cible de mise en production",
+      "expected_page": 2,
+      "required_terms": ["16 novembre 2026"]
+    },
+    {
+      "id": "critical-risk-r04",
+      "query": "risque d exposition des donnees clients",
+      "expected_page": 5,
+      "required_terms": ["R-04", "Youssef Benjelloun", "Critique"]
+    },
+    {
+      "id": "quality-manager",
+      "query": "responsable qualite",
+      "expected_page": 3,
+      "required_terms": ["Sara Ait Lahcen", "Quality Manager"]
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+"""Project-scoped hybrid retrieval endpoints."""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi import status as http_status
+from sqlalchemy.orm import Session
+
+from app.api.dependencies.auth import get_current_user
+from app.core.config import Settings, get_settings
+from app.db.session import get_db
+from app.embeddings.base import EmbeddingProviderConfigurationError, EmbeddingProviderError
+from app.models.user import User
+from app.reranking.base import RerankerConfigurationError, RerankerError
+from app.schemas.common import ResponseEnvelope
+from app.schemas.retrieval import (
+    HybridSearchRequest,
+    HybridSearchResponse,
+    RetrievalCitation,
+    RetrievalMeta,
+    RetrievalResultPublic,
+    RetrievalScore,
+)
+from app.services.project_service import ProjectNotFoundError
+from app.services.retrieval_service import (
+    RetrievalLimitError,
+    RetrievalQueryTooLargeError,
+    RetrievalServiceError,
+    search_project,
+)
+
+router = APIRouter()
+
+
+def _raise_search_error(exc: Exception) -> None:
+    if isinstance(exc, ProjectNotFoundError):
+        status_code = http_status.HTTP_404_NOT_FOUND
+        code = "PROJECT_NOT_FOUND"
+        message = "Project not found."
+    elif isinstance(exc, EmbeddingProviderConfigurationError):
+        status_code = http_status.HTTP_503_SERVICE_UNAVAILABLE
+        code = "EMBEDDING_PROVIDER_NOT_CONFIGURED"
+        message = exc.safe_message
+    elif isinstance(exc, EmbeddingProviderError):
+        status_code = http_status.HTTP_502_BAD_GATEWAY
+        code = "EMBEDDING_PROVIDER_FAILED"
+        message = exc.safe_message
+    elif isinstance(exc, RerankerConfigurationError):
+        status_code = http_status.HTTP_503_SERVICE_UNAVAILABLE
+        code = "RERANKER_NOT_CONFIGURED"
+        message = exc.safe_message
+    elif isinstance(exc, RerankerError):
+        status_code = http_status.HTTP_502_BAD_GATEWAY
+        code = "RERANKER_FAILED"
+        message = exc.safe_message
+    elif isinstance(exc, (RetrievalQueryTooLargeError, RetrievalLimitError)):
+        status_code = http_status.HTTP_422_UNPROCESSABLE_CONTENT
+        code = exc.code
+        message = exc.safe_message
+    elif isinstance(exc, RetrievalServiceError):
+        status_code = http_status.HTTP_400_BAD_REQUEST
+        code = exc.code
+        message = exc.safe_message
+    else:  # pragma: no cover - route only forwards known domain errors
+        raise exc
+    raise HTTPException(
+        status_code=status_code,
+        detail={"code": code, "message": message},
+    ) from exc
+
+
+@router.post(
+    "/projects/{project_id}/search",
+    response_model_exclude_none=True,
+)
+def search(
+    project_id: uuid.UUID,
+    payload: HybridSearchRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> ResponseEnvelope[HybridSearchResponse]:
+    """Search only active, current, processed chunks visible in one project."""
+    try:
+        outcome = search_project(
+            db,
+            settings=settings,
+            actor=actor,
+            project_id=project_id,
+            query=payload.query,
+            mode=payload.mode,
+            top_k=payload.top_k,
+            candidate_k=payload.candidate_k,
+            document_ids=payload.document_ids,
+            document_types=payload.document_types,
+            source_kinds=payload.source_kinds,
+            rerank=payload.rerank,
+        )
+    except (
+        ProjectNotFoundError,
+        RetrievalServiceError,
+        EmbeddingProviderError,
+        RerankerError,
+    ) as exc:
+        _raise_search_error(exc)
+        raise AssertionError("unreachable")
+
+    results: list[RetrievalResultPublic] = []
+    for rank, item in enumerate(outcome.results, start=1):
+        chunk = item.context.chunk
+        document = item.context.document
+        version = item.context.version
+        results.append(
+            RetrievalResultPublic(
+                rank=rank,
+                content=chunk.content[: settings.retrieval_max_result_chars],
+                citation=RetrievalCitation(
+                    chunk_id=chunk.id,
+                    document_id=document.id,
+                    document_version_id=version.id,
+                    filename=document.original_filename,
+                    document_type=document.document_type,
+                    version_number=version.version_number,
+                    chunk_index=chunk.chunk_index,
+                    source_kind=chunk.source_kind,
+                    page_number=chunk.page_number,
+                    sheet_name=chunk.sheet_name,
+                    section_title=chunk.section_title,
+                ),
+                score=RetrievalScore(
+                    vector_similarity=(
+                        round(item.vector_similarity, 8)
+                        if item.vector_similarity is not None
+                        else None
+                    ),
+                    lexical_score=(
+                        round(item.lexical_score, 8)
+                        if item.lexical_score is not None
+                        else None
+                    ),
+                    fusion_score=item.fusion_score,
+                    rerank_score=item.rerank_score,
+                ),
+            )
+        )
+
+    return ResponseEnvelope(
+        data=HybridSearchResponse(
+            project_id=outcome.project_id,
+            results=results,
+            meta=RetrievalMeta(
+                mode=outcome.mode,
+                top_k=outcome.top_k,
+                candidate_k=outcome.candidate_k,
+                vector_candidates=outcome.vector_candidates,
+                lexical_candidates=outcome.lexical_candidates,
+                fused_candidates=outcome.fused_candidates,
+                rerank_requested=outcome.rerank_requested,
+                rerank_applied=outcome.rerank_applied,
+                rerank_provider=outcome.rerank_provider,
+                rerank_model=outcome.rerank_model,
+                embedding_provider=outcome.embedding_provider,
+                embedding_model=outcome.embedding_model,
+                query_variants=list(outcome.query_variants),
+                expanded_terms=list(outcome.expanded_terms),
+                temporal_anchors=list(outcome.temporal_anchors),
+                query_expansion_applied=outcome.query_expansion_applied,
+                diversity_applied=outcome.diversity_applied,
+                elapsed_ms=outcome.elapsed_ms,
+            ),
+        )
+    )

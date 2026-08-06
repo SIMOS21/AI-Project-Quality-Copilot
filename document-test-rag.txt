@@ -1,0 +1,16 @@
+﻿Projet Orion — Plan qualité
+
+Le chef de projet est Nadia Amrani.
+
+Le projet a commencé le 15 juillet 2026.
+La livraison prévisionnelle est fixée au 30 septembre 2026.
+
+Les risques principaux sont :
+- retard de validation des exigences ;
+- documentation technique incomplète ;
+- indisponibilité temporaire des données CRM.
+
+Les contrôles qualité sont effectués chaque vendredi.
+Le responsable qualité est Youssef El Mansouri.
+
+Une action corrective doit être créée pour toute anomalie critique.
