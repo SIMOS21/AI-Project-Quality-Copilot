@@ -25,6 +25,12 @@ class ChatAnswerMode(enum.StrEnum):
     DECISION = "decision"
 
 
+class ChatResponseDepth(enum.StrEnum):
+    FAST = "fast"
+    STANDARD = "standard"
+    DEEP = "deep"
+
+
 class ChatConversationCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str | None = Field(default=None, max_length=200)
@@ -35,6 +41,7 @@ class ChatMessageCreateRequest(BaseModel):
     question: str = Field(default="", max_length=20_000)
     mode: RetrievalMode = RetrievalMode.HYBRID
     answer_mode: ChatAnswerMode = ChatAnswerMode.ANALYSIS
+    response_depth: ChatResponseDepth = ChatResponseDepth.STANDARD
     top_k: int | None = Field(default=None, ge=1, le=100)
     candidate_k: int | None = Field(default=None, ge=1, le=500)
     document_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)

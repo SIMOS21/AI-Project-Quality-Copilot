@@ -235,3 +235,35 @@ export function deleteChatAttachment(
     { method: "DELETE" },
   );
 }
+
+export async function downloadChatMessageExport(
+  projectId: string,
+  messageId: string,
+  format: "docx" | "pdf",
+): Promise<void> {
+  const token = getAccessToken();
+  const response = await fetch(
+    `${API_BASE_URL}/projects/${projectId}/chat/messages/${messageId}/export?format=${format}`,
+    {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    throw new ApiError("L’export de la réponse a échoué.", response.status, "CHAT_EXPORT_FAILED");
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  const filename = match?.[1] ?? `analyse-chat.${format}`;
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}

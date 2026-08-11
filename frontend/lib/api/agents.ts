@@ -4,17 +4,48 @@ import type {
   AgentActionStatus,
   AgentRun,
   AgentActionExecution,
+  AgentAnalysisDepth,
   AgentExecutionPreparation,
+  AgentMissionType,
   AgentRunDetail,
 } from "@/types/domain";
 
+export interface AgentRunRequestPayload {
+  objective: string;
+  mission_type: AgentMissionType;
+  analysis_depth: AgentAnalysisDepth;
+  period_start_year?: number | null;
+  period_end_year?: number | null;
+  document_ids?: string[];
+}
+
 export function runQualityAgent(
   projectId: string,
-  objective: string,
+  payload: AgentRunRequestPayload,
 ): Promise<ResponseEnvelope<AgentRunDetail>> {
   return apiRequest<AgentRunDetail>(`/projects/${projectId}/agents/runs`, {
     method: "POST",
-    body: JSON.stringify({ objective }),
+    body: JSON.stringify(payload),
+  });
+}
+
+export function cancelAgentRun(
+  projectId: string,
+  runId: string,
+  reason?: string,
+): Promise<ResponseEnvelope<AgentRun>> {
+  return apiRequest<AgentRun>(`/projects/${projectId}/agents/runs/${runId}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ reason: reason?.trim() || null }),
+  });
+}
+
+export function retryAgentRun(
+  projectId: string,
+  runId: string,
+): Promise<ResponseEnvelope<AgentRunDetail>> {
+  return apiRequest<AgentRunDetail>(`/projects/${projectId}/agents/runs/${runId}/retry`, {
+    method: "POST",
   });
 }
 

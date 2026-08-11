@@ -17,8 +17,10 @@ from app.models.agent import (
     AgentAuditEvent,
     AgentExecutionStatus,
     AgentFinding,
+    AgentAnalysisDepth,
     AgentFollowUpStatus,
     AgentFollowUpTask,
+    AgentMissionType,
     AgentRun,
     AgentRunStatus,
     AgentSeverity,
@@ -38,16 +40,107 @@ class AgentRepository:
         initiated_by: uuid.UUID,
         objective: str,
         plan: list[dict[str, Any]],
+        status: AgentRunStatus = AgentRunStatus.QUEUED,
+        mission_type: AgentMissionType = AgentMissionType.CUSTOM,
+        analysis_depth: AgentAnalysisDepth = AgentAnalysisDepth.STANDARD,
+        configuration: dict[str, Any] | None = None,
     ) -> AgentRun:
         run = AgentRun(
             project_id=project_id,
             initiated_by=initiated_by,
             objective=objective,
             plan=plan,
+            status=status,
+            mission_type=mission_type,
+            analysis_depth=analysis_depth,
+            configuration=configuration or {},
         )
         self.db.add(run)
         self.db.flush()
         return run
+
+    def get_active_run(self, project_id: uuid.UUID) -> AgentRun | None:
+        return self.db.execute(
+            select(AgentRun)
+            .where(
+                AgentRun.project_id == project_id,
+                AgentRun.status.in_(
+                    [
+                        AgentRunStatus.QUEUED,
+                        AgentRunStatus.RUNNING,
+                        AgentRunStatus.CANCELLING,
+                    ]
+                ),
+            )
+            .order_by(AgentRun.created_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+
+    def mark_run_running(self, run: AgentRun, *, started_at: datetime) -> None:
+        run.status = AgentRunStatus.RUNNING
+        run.started_at = run.started_at or started_at
+        run.heartbeat_at = started_at
+        run.attempt_count = max(0, run.attempt_count) + 1
+        run.progress_stage = "project_snapshot"
+        run.progress_message = "Préparation du contexte projet…"
+        run.progress_pct = 5
+        run.safe_error_message = None
+        self.db.add(run)
+        self.db.flush()
+
+    def touch_run_progress(
+        self,
+        run: AgentRun,
+        *,
+        stage: str,
+        message: str,
+        progress_pct: int,
+        heartbeat_at: datetime,
+    ) -> None:
+        run.heartbeat_at = heartbeat_at
+        run.progress_stage = stage
+        run.progress_message = message
+        run.progress_pct = max(0, min(100, progress_pct))
+        self.db.add(run)
+        self.db.flush()
+
+    def request_cancellation(
+        self,
+        run: AgentRun,
+        *,
+        actor_id: uuid.UUID,
+        reason: str | None,
+        requested_at: datetime,
+    ) -> None:
+        run.cancellation_requested_at = requested_at
+        run.cancelled_by_user_id = actor_id
+        run.cancel_reason = reason
+        if run.status == AgentRunStatus.QUEUED:
+            run.status = AgentRunStatus.CANCELLED
+            run.cancelled_at = requested_at
+            run.completed_at = requested_at
+            run.progress_stage = "cancelled"
+            run.progress_message = "Mission annulée avant démarrage."
+            run.progress_pct = 0
+        else:
+            run.status = AgentRunStatus.CANCELLING
+            run.progress_stage = "cancelling"
+            run.progress_message = "Annulation demandée, arrêt au prochain point sûr…"
+        self.db.add(run)
+        self.db.flush()
+
+    def mark_cancelled(self, run: AgentRun, *, cancelled_at: datetime) -> None:
+        run.status = AgentRunStatus.CANCELLED
+        run.cancelled_at = cancelled_at
+        run.completed_at = cancelled_at
+        run.heartbeat_at = cancelled_at
+        run.progress_stage = "cancelled"
+        run.progress_message = "Mission annulée. Les résultats déjà collectés sont conservés."
+        self.db.add(run)
+        self.db.flush()
+
+    def get_run_by_id(self, run_id: uuid.UUID) -> AgentRun | None:
+        return self.db.get(AgentRun, run_id)
 
     def get_run(
         self, project_id: uuid.UUID, run_id: uuid.UUID
@@ -58,6 +151,18 @@ class AgentRepository:
                 AgentRun.project_id == project_id,
             )
         ).scalar_one_or_none()
+
+    def list_stale_active_runs(self, *, heartbeat_before: datetime) -> list[AgentRun]:
+        return list(
+            self.db.execute(
+                select(AgentRun).where(
+                    AgentRun.status.in_([AgentRunStatus.RUNNING, AgentRunStatus.CANCELLING]),
+                    AgentRun.heartbeat_at.is_not(None),
+                    AgentRun.heartbeat_at < heartbeat_before,
+                )
+            ).scalars()
+        )
+
 
     def list_runs(
         self,
@@ -118,6 +223,7 @@ class AgentRepository:
         title: str,
         description: str,
         evidence: list[dict[str, Any]],
+        analysis: dict[str, Any] | None = None,
     ) -> AgentFinding:
         item = AgentFinding(
             run_id=run_id,
@@ -126,6 +232,7 @@ class AgentRepository:
             severity=severity,
             title=title,
             description=description,
+            analysis=analysis or {},
             evidence=evidence,
         )
         self.db.add(item)
@@ -189,6 +296,10 @@ class AgentRepository:
     ) -> None:
         run.status = AgentRunStatus.COMPLETED
         run.summary = summary
+        run.progress_stage = "completed"
+        run.progress_message = "Mission terminée. Dossier de décision prêt."
+        run.progress_pct = 100
+        run.heartbeat_at = completed_at
         run.provider = provider
         run.model = model
         run.completed_at = completed_at
@@ -206,6 +317,9 @@ class AgentRepository:
         run.status = AgentRunStatus.FAILED
         run.safe_error_message = safe_message
         run.completed_at = completed_at
+        run.heartbeat_at = completed_at
+        run.progress_stage = "failed"
+        run.progress_message = safe_message
         self.db.add(run)
         self.db.flush()
 

@@ -393,7 +393,7 @@ def test_chat_repairs_missing_citations_automatically(
     response = client.post(
         f"/api/v1/projects/{project_id}/chat/conversations/{conversation_id}/messages",
         headers=auth_headers(token),
-        json={"question": "List the three risks", "mode": "lexical"},
+        json={"question": "List the three risks", "mode": "lexical", "response_depth": "deep"},
     )
     assert response.status_code == 201, response.text
     assistant = response.json()["data"]["assistant_message"]
@@ -804,8 +804,10 @@ def test_complex_temporal_chat_uses_expanded_retrieval_and_safe_evidence_digest(
     assert len(assistant["citations"]) >= 2
     assert "Comparaison chronologique" in assistant["content"]
     metadata = assistant["retrieval_metadata"]
-    assert metadata["top_k"] == chat_settings.chat_max_top_k
-    assert metadata["candidate_k"] >= chat_settings.retrieval_complex_candidate_k
+    assert metadata["response_depth"] == "standard"
+    assert metadata["top_k"] <= 8
+    assert metadata["candidate_k"] <= 60
+    assert metadata["selected_evidence_count"] <= 8
     assert metadata["temporal_anchors"] == ["2017", "2026"]
     assert metadata["query_expansion_applied"] is True
     assert metadata["grounding_failure_reason"] == "deterministic_grounded_fallback"
@@ -872,3 +874,148 @@ def test_professional_chat_rejects_invalid_provider_answer_and_returns_safe_dige
         == "deterministic_grounded_fallback"
     )
     assert assistant["retrieval_metadata"]["retrieval_evidence_count"] >= 1
+
+
+def test_standard_profile_avoids_second_provider_call_on_invalid_citations(
+    client: TestClient,
+    db_session: Session,
+    make_user: MakeUser,
+    chat_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user, token, project_id = _project(
+        client, make_user, email="single-call-standard@example.com"
+    )
+    _seed_document(
+        db_session,
+        project_id=project_id,
+        uploaded_by=user.id,
+        content="Le jalon est retardé et nécessite un plan de rattrapage.",
+    )
+
+    class InvalidProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.identity = LLMIdentity(provider="invalid-test", model="invalid-v1")
+
+        def complete(self, messages: list[LLMMessage]) -> LLMCompletion:
+            self.calls += 1
+            return LLMCompletion(
+                text="Le projet doit être corrigé rapidement.",
+                provider=self.identity.provider,
+                model=self.identity.model,
+            )
+
+    provider = InvalidProvider()
+    monkeypatch.setattr(
+        "app.services.chat_service.get_llm_provider", lambda _settings: provider
+    )
+    conversation_id = _create_conversation(client, token, project_id)
+    response = client.post(
+        f"/api/v1/projects/{project_id}/chat/conversations/{conversation_id}/messages",
+        headers=auth_headers(token),
+        json={
+            "question": "Analyse le retard et propose une action.",
+            "mode": "lexical",
+            "answer_mode": "analysis",
+            "response_depth": "standard",
+        },
+    )
+    assert response.status_code == 201, response.text
+    assistant = response.json()["data"]["assistant_message"]
+    assert provider.calls == 1
+    assert assistant["grounded"] is True
+    assert assistant["usage_metadata"]["provider_call_count"] == 1
+    assert assistant["usage_metadata"]["response_path"] == "deterministic_fallback"
+    assert assistant["usage_metadata"]["citation_repaired"] is False
+
+
+def test_explicit_email_gap_skips_llm_and_returns_precise_absence(
+    client: TestClient,
+    db_session: Session,
+    make_user: MakeUser,
+    chat_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user, token, project_id = _project(
+        client, make_user, email="email-gap@example.com"
+    )
+    _seed_document(
+        db_session,
+        project_id=project_id,
+        uploaded_by=user.id,
+        content=(
+            "La notation de crédit est suivie par le comité de pilotage. "
+            "Aucune coordonnée individuelle n'est indiquée."
+        ),
+    )
+
+    class NoCallProvider:
+        identity = LLMIdentity(provider="no-call", model="no-call-v1")
+
+        def complete(self, messages: list[LLMMessage]) -> LLMCompletion:
+            raise AssertionError("The provider must not be called for an explicit email gap")
+
+    monkeypatch.setattr(
+        "app.services.chat_service.get_llm_provider", lambda _settings: NoCallProvider()
+    )
+    conversation_id = _create_conversation(client, token, project_id)
+    response = client.post(
+        f"/api/v1/projects/{project_id}/chat/conversations/{conversation_id}/messages",
+        headers=auth_headers(token),
+        json={
+            "question": (
+                "Quel est le nom du responsable de la notation de crédit et son "
+                "adresse e-mail professionnelle ?"
+            ),
+            "mode": "lexical",
+            "response_depth": "fast",
+        },
+    )
+    assert response.status_code == 201, response.text
+    assistant = response.json()["data"]["assistant_message"]
+    assert assistant["grounded"] is True
+    assert "n’est pas explicitement présente" in assistant["content"]
+    assert assistant["usage_metadata"]["provider_call_count"] == 0
+    assert assistant["usage_metadata"]["response_path"] == "explicit_information_gap"
+
+
+def test_chat_answer_exports_docx_and_pdf(
+    client: TestClient,
+    db_session: Session,
+    make_user: MakeUser,
+    chat_settings: Settings,
+) -> None:
+    user, token, project_id = _project(
+        client, make_user, email="chat-export@example.com"
+    )
+    _seed_document(
+        db_session,
+        project_id=project_id,
+        uploaded_by=user.id,
+        content="Le responsable qualité est Alice et la revue est prévue vendredi.",
+    )
+    conversation_id = _create_conversation(client, token, project_id)
+    response = client.post(
+        f"/api/v1/projects/{project_id}/chat/conversations/{conversation_id}/messages",
+        headers=auth_headers(token),
+        json={"question": "Qui est responsable de la qualité ?", "mode": "lexical"},
+    )
+    assert response.status_code == 201, response.text
+    message_id = response.json()["data"]["assistant_message"]["id"]
+
+    docx = client.get(
+        f"/api/v1/projects/{project_id}/chat/messages/{message_id}/export?format=docx",
+        headers=auth_headers(token),
+    )
+    assert docx.status_code == 200, docx.text
+    assert docx.content.startswith(b"PK")
+    assert "wordprocessingml" in docx.headers["content-type"]
+
+    pdf = client.get(
+        f"/api/v1/projects/{project_id}/chat/messages/{message_id}/export?format=pdf",
+        headers=auth_headers(token),
+    )
+    assert pdf.status_code == 200, pdf.text
+    assert pdf.content.startswith(b"%PDF")
+    assert pdf.headers["content-type"].startswith("application/pdf")

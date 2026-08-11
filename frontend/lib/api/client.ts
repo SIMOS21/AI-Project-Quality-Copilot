@@ -94,8 +94,11 @@ export async function apiRequest<T>(
       headers: buildHeaders(init),
       cache: "no-store",
     });
-  } catch {
-    throw new ApiError("Impossible de joindre l’API FastAPI.", 0, "NETWORK_ERROR");
+  } catch (error) {
+    const message = error instanceof DOMException && error.name === "AbortError"
+      ? "La requête a dépassé le délai autorisé."
+      : "Connexion à l’API impossible. Vérifiez que le backend est démarré.";
+    throw new ApiError(message, 0, error instanceof DOMException && error.name === "AbortError" ? "REQUEST_TIMEOUT" : "NETWORK_ERROR");
   }
 
   if (response.status === 401) notifyUnauthorized();
@@ -112,8 +115,11 @@ export async function apiVoid(path: string, init?: RequestInit): Promise<void> {
       headers: buildHeaders(init),
       cache: "no-store",
     });
-  } catch {
-    throw new ApiError("Impossible de joindre l’API FastAPI.", 0, "NETWORK_ERROR");
+  } catch (error) {
+    const message = error instanceof DOMException && error.name === "AbortError"
+      ? "La requête a dépassé le délai autorisé."
+      : "Connexion à l’API impossible. Vérifiez que le backend est démarré.";
+    throw new ApiError(message, 0, error instanceof DOMException && error.name === "AbortError" ? "REQUEST_TIMEOUT" : "NETWORK_ERROR");
   }
 
   if (response.status === 401) notifyUnauthorized();

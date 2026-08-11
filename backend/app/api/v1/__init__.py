@@ -8,6 +8,7 @@ from app.api.v1.chat import router as chat_router
 from app.api.v1.data_quality import router as data_quality_router
 from app.api.v1.documents import router as documents_router
 from app.api.v1.embeddings import router as embeddings_router
+from app.api.v1.evaluation import router as evaluation_router
 from app.api.v1.health import router as health_router
 from app.api.v1.projects import router as projects_router
 from app.api.v1.retrieval import router as retrieval_router
@@ -22,5 +23,6 @@ api_router.include_router(users_router, tags=["users"])
 api_router.include_router(projects_router, tags=["projects"])
 api_router.include_router(documents_router, tags=["documents"])
 api_router.include_router(embeddings_router, tags=["embeddings"])
+api_router.include_router(evaluation_router, tags=["evaluation"])
 api_router.include_router(retrieval_router, tags=["retrieval"])
 api_router.include_router(data_quality_router, tags=["data-quality"])

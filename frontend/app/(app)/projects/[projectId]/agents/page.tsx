@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AgentMissionComposer } from "@/components/agents/agent-mission-composer";
-import { runStatusLabels } from "@/components/agents/agent-labels";
+import { analysisDepthLabels, missionTypeLabels, runStatusLabels } from "@/components/agents/agent-labels";
 import { useAuth } from "@/components/auth/auth-provider";
 import { ProjectHeader } from "@/components/projects/project-header";
 import { Badge } from "@/components/ui/badge";
@@ -19,9 +19,10 @@ import { getProject } from "@/lib/api/projects";
 import { formatDateTime, formatRelativeDate } from "@/lib/formatters";
 import type { AgentRun, Project } from "@/types/domain";
 
-function runTone(status: AgentRun["status"]): "green" | "amber" | "red" {
+function runTone(status: AgentRun["status"]): "green" | "amber" | "red" | "neutral" {
   if (status === "completed") return "green";
   if (status === "failed") return "red";
+  if (status === "cancelled") return "neutral";
   return "amber";
 }
 
@@ -38,9 +39,11 @@ export default function AgentsPage() {
     [user?.role],
   );
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
     try {
       const [projectResponse, runsResponse] = await Promise.all([
         getProject(projectId),
@@ -49,15 +52,24 @@ export default function AgentsPage() {
       setProject(projectResponse.data);
       setRuns(runsResponse.data);
     } catch (value) {
-      setError(value instanceof ApiError ? value.message : "Impossible de charger les analyses agentiques.");
+      if (!silent) setError(value instanceof ApiError ? value.message : "Impossible de charger les analyses agentiques.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [projectId]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const activeRun = runs.find((run) => ["queued", "running", "cancelling"].includes(run.status));
+  const shouldPollActiveRun = Boolean(activeRun);
+
+  useEffect(() => {
+    if (!shouldPollActiveRun) return;
+    const timer = window.setInterval(() => void load(true), 4000);
+    return () => window.clearInterval(timer);
+  }, [load, shouldPollActiveRun]);
 
   if (loading) return <PageSkeleton />;
   if (error || !project) {
@@ -75,10 +87,30 @@ export default function AgentsPage() {
         ) : undefined}
       />
 
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Card className="p-4"><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Missions</p><p className="mt-1 text-2xl font-semibold text-foreground">{runs.length}</p><p className="mt-1 text-xs text-muted-foreground">Historique auditable</p></Card>
+        <Card className="p-4"><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Active</p><p className="mt-1 text-2xl font-semibold text-foreground">{activeRun ? 1 : 0}</p><p className="mt-1 text-xs text-muted-foreground">Une mission simultanée par projet</p></Card>
+        <Card className="p-4"><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Terminées</p><p className="mt-1 text-2xl font-semibold text-foreground">{runs.filter((run) => run.status === "completed").length}</p><p className="mt-1 text-xs text-muted-foreground">Dossiers de décision disponibles</p></Card>
+        <Card className="p-4"><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">À revoir</p><p className="mt-1 text-2xl font-semibold text-foreground">{runs.filter((run) => ["failed", "cancelled"].includes(run.status)).length}</p><p className="mt-1 text-xs text-muted-foreground">Échec ou annulation</p></Card>
+      </div>
+
+      {activeRun ? (
+        <Card className="border-primary/20 bg-primary-subtle/30 p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2"><Badge tone="amber" dot>{runStatusLabels[activeRun.status]}</Badge><Badge>{missionTypeLabels[activeRun.mission_type]}</Badge><span className="text-xs text-muted-foreground">{activeRun.progress_pct}%</span></div>
+              <p className="mt-2 truncate text-sm font-semibold text-foreground">{activeRun.progress_message || activeRun.objective}</p>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${activeRun.progress_pct}%` }} /></div>
+            </div>
+            <Link className={buttonClassName("secondary", "sm")} href={`/projects/${projectId}/agents/runs/${activeRun.id}`}><Icon name="eye" size={14} /> Suivre la mission</Link>
+          </div>
+        </Card>
+      ) : null}
+
       {canRun ? (
         <AgentMissionComposer
           projectId={projectId}
-          disabled={project.status === "archived"}
+          disabled={project.status === "archived" || Boolean(activeRun)}
         />
       ) : (
         <Card className="p-5 text-sm text-muted-foreground">
@@ -115,9 +147,11 @@ export default function AgentsPage() {
                     <span className="text-[11px] text-muted-foreground">{formatRelativeDate(run.created_at)}</span>
                   </div>
                   <p className="mt-2 line-clamp-3 text-sm font-medium leading-6 text-foreground">{run.objective}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {run.provider && run.model ? `${run.provider} · ${run.model}` : "Analyse en préparation"} · {formatDateTime(run.started_at)}
-                  </p>
+                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                    <span>{missionTypeLabels[run.mission_type]} · {analysisDepthLabels[run.analysis_depth]}</span>
+                    <span>{run.provider && run.model ? `${run.provider} · ${run.model}` : run.progress_message || "Analyse en préparation"}</span>
+                    <span>{run.started_at ? formatDateTime(run.started_at) : `En file depuis ${formatDateTime(run.queued_at)}`}</span>
+                  </div>
                 </div>
                 <Link className={buttonClassName("secondary", "sm")} href={`/projects/${projectId}/agents/runs/${run.id}`}>
                   <Icon name="eye" size={14} /> Ouvrir le dossier

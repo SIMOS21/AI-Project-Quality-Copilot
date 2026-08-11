@@ -331,6 +331,7 @@ export interface HybridSearchResponse {
 }
 
 export type ChatAnswerMode = "direct" | "analysis" | "comparison" | "decision";
+export type ChatResponseDepth = "fast" | "standard" | "deep";
 export type ChatConversationStatus = "active" | "archived";
 export type ChatMessageRole = "user" | "assistant";
 export type ChatAttachmentStatus = "ready" | "failed" | "removed";
@@ -412,6 +413,7 @@ export interface ChatMessageInput {
   question: string;
   mode?: RetrievalMode;
   answer_mode?: ChatAnswerMode;
+  response_depth?: ChatResponseDepth;
   top_k?: number;
   candidate_k?: number | null;
   document_ids?: string[];
@@ -499,7 +501,9 @@ export interface ChatStreamCallbacks {
 }
 
 
-export type AgentRunStatus = "running" | "completed" | "failed";
+export type AgentRunStatus = "queued" | "running" | "cancelling" | "cancelled" | "completed" | "failed";
+export type AgentMissionType = "longitudinal" | "risks" | "delivery" | "documentation" | "custom";
+export type AgentAnalysisDepth = "concise" | "standard" | "deep";
 export type AgentToolCallStatus = "succeeded" | "failed";
 export type AgentSeverity = "info" | "low" | "medium" | "high" | "critical";
 export type AgentActionStatus = "pending" | "approved" | "rejected";
@@ -512,13 +516,32 @@ export interface AgentRun {
   project_id: string;
   initiated_by: string;
   status: AgentRunStatus;
+  mission_type: AgentMissionType;
+  analysis_depth: AgentAnalysisDepth;
   objective: string;
+  configuration: {
+    period_start_year?: number | null;
+    period_end_year?: number | null;
+    document_ids?: string[];
+    retry_of?: string;
+    [key: string]: unknown;
+  };
   plan: Array<{ step?: number; tool?: string; purpose?: string; [key: string]: unknown }>;
   summary: string | null;
   provider: string | null;
   model: string | null;
   safe_error_message: string | null;
-  started_at: string;
+  progress_stage: string | null;
+  progress_message: string | null;
+  progress_pct: number;
+  attempt_count: number;
+  queued_at: string;
+  started_at: string | null;
+  heartbeat_at: string | null;
+  cancellation_requested_at: string | null;
+  cancelled_at: string | null;
+  cancelled_by_user_id: string | null;
+  cancel_reason: string | null;
   completed_at: string | null;
   created_at: string;
 }
@@ -536,6 +559,15 @@ export interface AgentToolCall {
   created_at: string;
 }
 
+export interface AgentFindingAnalysis {
+  observed_fact?: string;
+  gap?: string;
+  probable_cause?: string;
+  impact?: string;
+  confidence?: number | null;
+  [key: string]: unknown;
+}
+
 export interface AgentFinding {
   id: string;
   run_id: string;
@@ -544,6 +576,7 @@ export interface AgentFinding {
   severity: AgentSeverity;
   title: string;
   description: string;
+  analysis: AgentFindingAnalysis;
   evidence: Array<Record<string, unknown>>;
   created_at: string;
 }
@@ -629,4 +662,105 @@ export interface AgentRunDetail {
   executions: AgentActionExecution[];
   follow_up_tasks: AgentFollowUpTask[];
   audit_events: AgentAuditEvent[];
+}
+
+export interface RetrievalBenchmarkMetric {
+  strategy: "lexical" | "vector" | "hybrid" | "hybrid_rerank";
+  label: string;
+  available: boolean;
+  note?: string | null;
+  case_count: number;
+  precision_at_5?: number | null;
+  recall_at_5?: number | null;
+  recall_at_10?: number | null;
+  mrr?: number | null;
+  ndcg_at_10?: number | null;
+  hit_rate_at_10?: number | null;
+  avg_latency_ms?: number | null;
+  p95_latency_ms?: number | null;
+  avg_documents_covered?: number | null;
+  rerank_provider?: string | null;
+  rerank_model?: string | null;
+  benchmark_score?: number | null;
+  recommended: boolean;
+  recommendation_reasons: string[];
+}
+
+export interface LLMQualityMetrics {
+  window_days: number;
+  assistant_messages: number;
+  messages_with_citations: number;
+  grounded_messages: number;
+  ungrounded_messages: number;
+  grounded_rate_pct: number | null;
+  citation_coverage_pct: number | null;
+  citation_integrity_pct: number | null;
+  hallucination_proxy_pct: number | null;
+  llm_calls: number;
+  successful_calls: number;
+  avg_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  total_tokens: number;
+  avg_tokens_per_call: number | null;
+  cache_hit_rate_pct: number | null;
+  fallback_rate_pct: number | null;
+  citation_repair_rate_pct: number | null;
+  provider_models: string[];
+  estimated_cost_usd: number | null;
+  cost_methodology: string;
+  methodology_note: string;
+}
+
+export interface QualityDimensionScore {
+  key: string;
+  label: string;
+  score: number | null;
+  status: "good" | "watch" | "critical" | "not_assessed";
+  evidence_count: number;
+  explanation: string;
+  drivers: string[];
+}
+
+export interface QualityIntelligence {
+  technical_score: number | null;
+  documentary_score: number | null;
+  business_score: number | null;
+  decision_readiness_score: number | null;
+  latest_quality_run_id: string | null;
+  latest_agent_run_id: string | null;
+  assessed_at: string;
+  dimensions: QualityDimensionScore[];
+  methodology: string[];
+}
+
+export interface EvaluationRun {
+  id: string;
+  project_id: string;
+  initiated_by: string;
+  status: "completed" | "failed";
+  suite_name: string;
+  suite_source: string;
+  case_count: number;
+  configuration: Record<string, unknown>;
+  cases: Array<Record<string, unknown>>;
+  retrieval_metrics: RetrievalBenchmarkMetric[];
+  llm_metrics: LLMQualityMetrics;
+  quality_intelligence: QualityIntelligence;
+  safe_error_message: string | null;
+  started_at: string;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export type EvaluationSuiteKind = "auto" | "smoke" | "regression" | "gold";
+
+export interface EvaluationRunRequest {
+  suite_name?: string;
+  bootstrap_from_latest_agent?: boolean;
+  suite_kind?: EvaluationSuiteKind;
+  gold_suite_id?: string;
+  top_k?: number;
+  candidate_k?: number;
+  include_rerank?: boolean;
+  llm_window_days?: number;
 }

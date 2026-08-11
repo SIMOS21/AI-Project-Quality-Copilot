@@ -22,6 +22,7 @@ from app.models import (  # noqa: E402,F401 - registers models
     data_quality,
     document,
     embedding,
+    evaluation,
     llm_telemetry,
     project,
     user,

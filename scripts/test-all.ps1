@@ -51,7 +51,7 @@ if (-not $SkipDocker) {
         return $healthStatus -eq "healthy" -or $healthStatus -eq "none"
     }
 
-    $requiredServices = @("db", "redis", "backend", "frontend")
+    $requiredServices = @("db", "redis", "backend", "agent-worker", "frontend")
     $deadline = (Get-Date).AddMinutes(3)
     $healthy = $false
 

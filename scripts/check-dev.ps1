@@ -3,10 +3,14 @@ $ErrorActionPreference = "Continue"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 $ExitCode = 0
-$ExpectedRelease = if ($env:APP_RELEASE) { $env:APP_RELEASE } else { "007H" }
+$ExpectedRelease = if ($env:APP_RELEASE) { $env:APP_RELEASE } else { "007K.1" }
 Write-Host "== docker compose ps =="
 docker compose ps
 if ($LASTEXITCODE -ne 0) { $ExitCode = 1 }
+Write-Host "`n== Agent worker status =="
+$workerStatus = docker compose ps agent-worker --format json 2>$null
+if ($LASTEXITCODE -ne 0 -or -not $workerStatus) { Write-Host "Agent worker is not running." -ForegroundColor Red; $ExitCode = 1 }
+else { Write-Host "Agent worker detected." -ForegroundColor Green }
 Write-Host "`n== Backend health and release =="
 try {
     $health = Invoke-RestMethod -Uri "http://localhost:8000/api/v1/health" -TimeoutSec 8

@@ -355,7 +355,7 @@ export default function ProjectSearchPage() {
         <CardHeader
           title="Professional Evidence Explorer"
           description="Retrouvez, classez et vérifiez les faits utiles à une décision professionnelle."
-          action={<Badge tone="blue" dot>RAG 007H · preuves explicables</Badge>}
+          action={<Badge tone="blue" dot>RAG 007I · preuves décisionnelles</Badge>}
         />
         <div className="p-5 sm:p-6">
           <Textarea

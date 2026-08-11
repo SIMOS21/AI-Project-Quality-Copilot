@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     # General
     app_name: str = Field(default="AI Project Quality Copilot API")
-    app_release: str = Field(default="007H", min_length=1, max_length=64)
+    app_release: str = Field(default="007K.1", min_length=1, max_length=64)
     environment: str = Field(default="development")
     api_v1_prefix: str = Field(default="/api/v1")
     debug: bool = Field(default=True)
@@ -149,6 +149,16 @@ class Settings(BaseSettings):
     openrouter_site_url: str | None = Field(default=None)
     openrouter_app_title: str | None = Field(default="AI Project Quality Copilot")
 
+    # Controlled agent mission orchestration
+    # Unit tests keep synchronous execution by default; Docker production-like
+    # deployments explicitly enable the Redis-backed worker.
+    agent_async_enabled: bool = Field(default=False)
+    agent_queue_key: str = Field(default="aqc:agent:runs", min_length=3, max_length=200)
+    agent_worker_poll_seconds: int = Field(default=5, ge=1, le=60)
+    agent_worker_concurrency: int = Field(default=2, ge=1, le=8)
+    agent_run_timeout_seconds: int = Field(default=900, ge=30, le=86_400)
+    agent_stale_heartbeat_seconds: int = Field(default=180, ge=30, le=3_600)
+
     # Task 006D: provider resilience, grounding repair, quotas, cache and telemetry
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_retry_backoff_seconds: float = Field(default=0.5, ge=0.0, le=10.0)
@@ -171,6 +181,10 @@ class Settings(BaseSettings):
 
     chat_stream_chunk_chars: int = Field(default=96, ge=16, le=1_024)
     llm_telemetry_enabled: bool = Field(default=True)
+
+    # Evaluation cost model (optional, USD per million tokens).
+    evaluation_llm_input_cost_per_million: float | None = Field(default=None, ge=0)
+    evaluation_llm_output_cost_per_million: float | None = Field(default=None, ge=0)
 
     # Administrator bootstrap (used only by `app.cli.create_admin`)
     initial_admin_full_name: str | None = Field(default=None)

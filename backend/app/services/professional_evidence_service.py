@@ -285,6 +285,8 @@ def retrieve_professional_evidence(
     source_kinds: list[ChunkSourceKind],
     rerank: bool,
     visible_chat_document_ids: list[uuid.UUID] | None = None,
+    period_start_year: int | None = None,
+    period_end_year: int | None = None,
 ) -> ProfessionalEvidenceBundle:
     started = time.perf_counter()
     analysis_queries = build_evidence_queries(question)
@@ -320,6 +322,19 @@ def retrieve_professional_evidence(
         per_query_results,
         top_k=top_k,
     )
+
+    if period_start_year is not None or period_end_year is not None:
+        scoped: list[ScoredRetrievalResult] = []
+        for result in selected:
+            year = result.document_year
+            if year is None:
+                continue
+            if period_start_year is not None and year < period_start_year:
+                continue
+            if period_end_year is not None and year > period_end_year:
+                continue
+            scoped.append(result)
+        selected = scoped
 
     documents = tuple(
         dict.fromkeys(item.context.document.original_filename for item in selected)

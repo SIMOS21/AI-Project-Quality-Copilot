@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi import status as http_status
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from app.schemas.agent import (
     AgentExecutionConfirmRequest,
     AgentExecutionPreparation,
     AgentExecutionRollbackRequest,
+    AgentRunCancelRequest,
     AgentRunDetail,
     AgentRunPublic,
     AgentRunRequest,
@@ -32,17 +33,27 @@ from app.services.agent_service import (
     AgentExecutionConfirmationError,
     AgentExecutionConflictError,
     AgentExecutionNotFoundError,
+    AgentRunActiveError,
+    AgentRunCancelConflictError,
+    AgentRunNotCompletedError,
     AgentRunNotFoundError,
+    AgentRunRetryConflictError,
     AgentServiceError,
+    cancel_agent_run,
     confirm_agent_action_execution,
+    create_queued_agent_run,
     decide_agent_action,
+    execute_queued_agent_run,
+    fail_agent_run_dispatch,
     get_agent_run_detail,
     list_agent_runs,
     prepare_agent_action_execution,
+    retry_agent_run,
     rollback_agent_action_execution,
     run_quality_agent,
 )
 from app.services.project_service import ProjectNotFoundError
+from app.workers.agent_queue import AgentQueueError, enqueue_agent_run
 
 router = APIRouter()
 _require_operator = require_roles(
@@ -62,7 +73,15 @@ def _raise_agent_error(exc: Exception) -> None:
         code = exc.code
         message = exc.safe_message
     elif isinstance(
-        exc, (AgentActionAlreadyDecidedError, AgentExecutionConflictError)
+        exc,
+        (
+            AgentActionAlreadyDecidedError,
+            AgentExecutionConflictError,
+            AgentRunActiveError,
+            AgentRunCancelConflictError,
+            AgentRunRetryConflictError,
+            AgentRunNotCompletedError,
+        ),
     ):
         status_code = http_status.HTTP_409_CONFLICT
         code = exc.code
@@ -95,18 +114,50 @@ def _raise_agent_error(exc: Exception) -> None:
 def create_run(
     project_id: uuid.UUID,
     payload: AgentRunRequest,
+    response: Response,
     db: Session = Depends(get_db),
     actor: User = Depends(_require_operator),
     settings: Settings = Depends(get_settings),
 ) -> ResponseEnvelope[AgentRunDetail]:
+    configuration = {
+        "period_start_year": payload.period_start_year,
+        "period_end_year": payload.period_end_year,
+        "document_ids": [str(value) for value in payload.document_ids],
+    }
     try:
-        run = run_quality_agent(
-            db,
-            settings=settings,
-            actor=actor,
-            project_id=project_id,
-            objective=payload.objective,
-        )
+        if settings.agent_async_enabled:
+            run = create_queued_agent_run(
+                db,
+                actor=actor,
+                project_id=project_id,
+                objective=payload.objective,
+                mission_type=payload.mission_type,
+                analysis_depth=payload.analysis_depth,
+                configuration=configuration,
+            )
+            try:
+                enqueue_agent_run(settings, run.id)
+            except AgentQueueError as exc:
+                fail_agent_run_dispatch(db, run_id=run.id)
+                raise HTTPException(
+                    status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail={
+                        "code": "AGENT_QUEUE_UNAVAILABLE",
+                        "message": "La file d’exécution Agent est temporairement indisponible.",
+                    },
+                ) from exc
+            response.status_code = http_status.HTTP_202_ACCEPTED
+        else:
+            run = run_quality_agent(
+                db,
+                settings=settings,
+                actor=actor,
+                project_id=project_id,
+                objective=payload.objective,
+                mission_type=payload.mission_type,
+                analysis_depth=payload.analysis_depth,
+                configuration=configuration,
+            )
         detail = get_agent_run_detail(
             db,
             actor=actor,
@@ -169,6 +220,78 @@ def get_run(
             actor=actor,
             project_id=project_id,
             run_id=run_id,
+        )
+    except (ProjectNotFoundError, AgentServiceError) as exc:
+        _raise_agent_error(exc)
+        raise AssertionError("unreachable")
+    return ResponseEnvelope(data=detail)
+
+
+@router.post(
+    "/projects/{project_id}/agents/runs/{run_id}/cancel",
+    response_model_exclude_none=True,
+)
+def cancel_run(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    payload: AgentRunCancelRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_require_operator),
+) -> ResponseEnvelope[AgentRunPublic]:
+    try:
+        run = cancel_agent_run(
+            db,
+            actor=actor,
+            project_id=project_id,
+            run_id=run_id,
+            reason=payload.reason,
+        )
+    except (ProjectNotFoundError, AgentServiceError) as exc:
+        _raise_agent_error(exc)
+        raise AssertionError("unreachable")
+    return ResponseEnvelope(data=AgentRunPublic.model_validate(run))
+
+
+@router.post(
+    "/projects/{project_id}/agents/runs/{run_id}/retry",
+    status_code=http_status.HTTP_201_CREATED,
+    response_model_exclude_none=True,
+)
+def retry_run(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    response: Response,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_require_operator),
+    settings: Settings = Depends(get_settings),
+) -> ResponseEnvelope[AgentRunDetail]:
+    try:
+        run = retry_agent_run(
+            db,
+            actor=actor,
+            project_id=project_id,
+            run_id=run_id,
+        )
+        if settings.agent_async_enabled:
+            try:
+                enqueue_agent_run(settings, run.id)
+            except AgentQueueError as exc:
+                fail_agent_run_dispatch(db, run_id=run.id)
+                raise HTTPException(
+                    status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail={
+                        "code": "AGENT_QUEUE_UNAVAILABLE",
+                        "message": "La file d’exécution Agent est temporairement indisponible.",
+                    },
+                ) from exc
+            response.status_code = http_status.HTTP_202_ACCEPTED
+        else:
+            run = execute_queued_agent_run(db, settings=settings, run_id=run.id)
+        detail = get_agent_run_detail(
+            db,
+            actor=actor,
+            project_id=project_id,
+            run_id=run.id,
         )
     except (ProjectNotFoundError, AgentServiceError) as exc:
         _raise_agent_error(exc)

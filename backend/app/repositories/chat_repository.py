@@ -115,6 +115,17 @@ class ChatRepository:
             )
         return list(self.db.execute(statement).scalars())
 
+
+    def get_message(
+        self, project_id: uuid.UUID, message_id: uuid.UUID
+    ) -> ChatMessage | None:
+        return self.db.execute(
+            select(ChatMessage).where(
+                ChatMessage.id == message_id,
+                ChatMessage.project_id == project_id,
+            )
+        ).scalar_one_or_none()
+
     def citations_for_messages(
         self, message_ids: list[uuid.UUID]
     ) -> dict[uuid.UUID, list[ChatCitation]]:

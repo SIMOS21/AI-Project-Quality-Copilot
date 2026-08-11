@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy import Uuid as SAUuid
@@ -25,9 +26,26 @@ from app.db.base import Base, utcnow
 
 
 class AgentRunStatus(enum.StrEnum):
+    QUEUED = "queued"
     RUNNING = "running"
+    CANCELLING = "cancelling"
+    CANCELLED = "cancelled"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+class AgentMissionType(enum.StrEnum):
+    LONGITUDINAL = "longitudinal"
+    RISKS = "risks"
+    DELIVERY = "delivery"
+    DOCUMENTATION = "documentation"
+    CUSTOM = "custom"
+
+
+class AgentAnalysisDepth(enum.StrEnum):
+    CONCISE = "concise"
+    STANDARD = "standard"
+    DEEP = "deep"
 
 
 class AgentToolCallStatus(enum.StrEnum):
@@ -83,6 +101,14 @@ class AgentRun(Base):
         Index("ix_agent_runs_initiated_by", "initiated_by"),
         Index("ix_agent_runs_status", "status"),
         Index("ix_agent_runs_created_at", "created_at"),
+        Index("ix_agent_runs_heartbeat_at", "heartbeat_at"),
+        Index(
+            "uq_agent_runs_one_active_per_project",
+            "project_id",
+            unique=True,
+            postgresql_where=text("status IN ('queued','running','cancelling')"),
+            sqlite_where=text("status IN ('queued','running','cancelling')"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -101,17 +127,44 @@ class AgentRun(Base):
     status: Mapped[AgentRunStatus] = mapped_column(
         _enum(AgentRunStatus, "agent_run_status", 20),
         nullable=False,
-        default=AgentRunStatus.RUNNING,
+        default=AgentRunStatus.QUEUED,
     )
-    objective: Mapped[str] = mapped_column(String(500), nullable=False)
+    mission_type: Mapped[AgentMissionType] = mapped_column(
+        _enum(AgentMissionType, "agent_mission_type", 40),
+        nullable=False,
+        default=AgentMissionType.CUSTOM,
+    )
+    analysis_depth: Mapped[AgentAnalysisDepth] = mapped_column(
+        _enum(AgentAnalysisDepth, "agent_analysis_depth", 20),
+        nullable=False,
+        default=AgentAnalysisDepth.STANDARD,
+    )
+    objective: Mapped[str] = mapped_column(Text, nullable=False)
+    configuration: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     plan: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     provider: Mapped[str | None] = mapped_column(String(50), nullable=True)
     model: Mapped[str | None] = mapped_column(String(200), nullable=True)
     safe_error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    started_at: Mapped[datetime] = mapped_column(
+    progress_stage: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    progress_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    progress_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    queued_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancellation_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        SAUuid(as_uuid=True),
+        ForeignKey("users.id", name="fk_agent_runs_cancelled_by_users"),
+        nullable=True,
+    )
+    cancel_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -181,6 +234,7 @@ class AgentFinding(Base):
     )
     title: Mapped[str] = mapped_column(String(250), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
+    analysis: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow

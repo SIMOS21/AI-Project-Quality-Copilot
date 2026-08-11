@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -31,6 +31,7 @@ import {
   archiveChatConversation,
   createChatConversation,
   deleteChatAttachment,
+  downloadChatMessageExport,
   getChatConversation,
   getChatTelemetry,
   listChatConversations,
@@ -43,6 +44,7 @@ import { secureUploadError } from "@/lib/file-upload-errors";
 import { formatRelativeDate } from "@/lib/formatters";
 import type {
   ChatAnswerMode,
+  ChatResponseDepth,
   ChatAttachment,
   ChatCitation,
   ChatConversation,
@@ -100,8 +102,16 @@ function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
-function AssistantMessageCard({ message }: { message: ChatMessage }) {
+function AssistantMessageCard({
+  message,
+  projectId,
+}: {
+  message: ChatMessage;
+  projectId: string;
+}) {
   const { showToast } = useToast();
+  const router = useRouter();
+  const [expanded, setExpanded] = useState(message.content.length <= 2200);
   const retrievalMetadata = message.retrieval_metadata ?? {};
   const documentsCovered = stringList(retrievalMetadata.documents_covered);
   const yearsCovered = stringList(retrievalMetadata.years_covered);
@@ -112,6 +122,54 @@ function AssistantMessageCard({ message }: { message: ChatMessage }) {
   const retrievalEvidenceCount = Number(retrievalMetadata.retrieval_evidence_count ?? 0);
   const deterministicFallback =
     retrievalMetadata.grounding_failure_reason === "deterministic_grounded_fallback";
+  const selectedEvidenceCount = Number(retrievalMetadata.selected_evidence_count ?? 0);
+  const responseDepth = String(retrievalMetadata.response_depth ?? "standard");
+  const providerCalls = Number(message.usage_metadata?.provider_call_count ?? 0);
+  const latencyMs = Number(message.usage_metadata?.latency_ms ?? 0);
+  const responsePath = String(message.usage_metadata?.response_path ?? "provider");
+  const compactContent = useMemo(() => {
+    if (message.content.length <= 2200) return message.content;
+    const sectionBreak = message.content.indexOf("\n## ", 300);
+    const limit = sectionBreak > 300 ? sectionBreak : 1400;
+    return `${message.content.slice(0, limit).trim()}\n\n…`;
+  }, [message.content]);
+
+  function showCitation(rank: number) {
+    const element = document.getElementById(`citation-${message.id}-${rank}`);
+    if (element instanceof HTMLDetailsElement) element.open = true;
+    element?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  async function exportAnswer(format: "docx" | "pdf") {
+    try {
+      await downloadChatMessageExport(projectId, message.id, format);
+      showToast({ title: `Export ${format.toUpperCase()} prêt`, variant: "success" });
+    } catch (error) {
+      showToast({
+        title: "Export impossible",
+        description: error instanceof Error ? error.message : "Une erreur est survenue.",
+        variant: "error",
+      });
+    }
+  }
+
+  function createAgentMission() {
+    const sources = message.citations
+      .slice(0, 8)
+      .map((citation) => `${citation.filename} — ${sourceLocation(citation)}`)
+      .join(" ; ");
+    const objective = [
+      "Valide et approfondis l’analyse issue du Chat IA ci-dessous.",
+      "Transforme-la en constats vérifiables et en actions pilotables.",
+      "Pour chaque constat, indique l’écart, la cause probable, l’impact, la priorité, le responsable recommandé, l’échéance et la preuve de clôture.",
+      "N’exécute aucune modification automatique.",
+      "",
+      `Analyse initiale : ${message.content.slice(0, 1100)}`,
+      `Sources prioritaires : ${sources}`,
+    ].join("\n");
+    window.sessionStorage.setItem(`aqc_agent_mission_${projectId}`, objective.slice(0, 4000));
+    router.push(`/projects/${projectId}/agents#agent-mission`);
+  }
 
   async function copyAnswer() {
     try {
@@ -146,11 +204,37 @@ function AssistantMessageCard({ message }: { message: ChatMessage }) {
               {message.usage_metadata?.fallback_used === true ? <Badge tone="neutral">Fallback LLM</Badge> : null}
               {deterministicFallback ? <Badge tone="blue">Synthèse de preuves</Badge> : null}
             </div>
-            <Button variant="ghost" size="sm" onClick={() => void copyAnswer()}>
-              <Icon name="copy" size={14} /> Copier
-            </Button>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button variant="ghost" size="sm" onClick={() => void copyAnswer()}>
+                <Icon name="copy" size={14} /> Copier
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => void exportAnswer("docx")}>
+                <Icon name="download" size={14} /> Word
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => void exportAnswer("pdf")}>
+                <Icon name="download" size={14} /> PDF
+              </Button>
+              <Button variant="outline" size="sm" onClick={createAgentMission}>
+                <Icon name="sparkles" size={14} /> Créer une mission
+              </Button>
+            </div>
           </div>
-          <MarkdownContent content={message.content} className="text-foreground" />
+          <MarkdownContent
+            content={expanded ? message.content : compactContent}
+            className="text-foreground"
+            onCitationClick={showCitation}
+          />
+          {message.content.length > 2200 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-3"
+              onClick={() => setExpanded((current) => !current)}
+            >
+              <Icon name="chevron-down" size={14} className={expanded ? "rotate-180" : ""} />
+              {expanded ? "Réduire l’analyse" : "Afficher l’analyse complète"}
+            </Button>
+          ) : null}
 
           {retrievalMetadata.professional_retrieval === true ? (
             <div className="mt-4 flex flex-wrap gap-2 rounded-xl border border-primary/10 bg-primary-subtle/40 p-3 text-[11px] text-muted-foreground">
@@ -167,6 +251,13 @@ function AssistantMessageCard({ message }: { message: ChatMessage }) {
             </div>
           ) : null}
 
+          <div className="mt-4 grid gap-2 rounded-xl border border-border bg-muted/35 p-3 text-[10px] text-muted-foreground sm:grid-cols-4">
+            <span><b className="text-foreground">Profil</b><br />{responseDepth}</span>
+            <span><b className="text-foreground">Preuves</b><br />{selectedEvidenceCount || message.citations.length} sélectionnée(s)</span>
+            <span><b className="text-foreground">Appels IA</b><br />{providerCalls}</span>
+            <span><b className="text-foreground">Génération</b><br />{latencyMs ? `${Math.round(latencyMs / 100) / 10} s` : responsePath}</span>
+          </div>
+
           {message.citations.length > 0 ? (
             <div className="mt-5 border-t border-border pt-4">
               <div className="mb-2 flex items-center gap-2">
@@ -178,6 +269,7 @@ function AssistantMessageCard({ message }: { message: ChatMessage }) {
               <div className="grid gap-2 sm:grid-cols-2">
                 {message.citations.map((citation) => (
                   <details
+                    id={`citation-${message.id}-${citation.source_rank}`}
                     key={citation.id}
                     className="group rounded-xl border border-border bg-muted/[0.45] p-3 open:bg-surface"
                   >
@@ -267,6 +359,7 @@ export default function ProjectChatPage() {
   const [dragActive, setDragActive] = useState(false);
   const [mode, setMode] = useState<RetrievalMode>("hybrid");
   const [answerMode, setAnswerMode] = useState<ChatAnswerMode>("analysis");
+  const [responseDepth, setResponseDepth] = useState<ChatResponseDepth>("standard");
   const [rerank, setRerank] = useState(false);
   const [sending, setSending] = useState(false);
   const [streamStatus, setStreamStatus] = useState("Recherche des preuves…");
@@ -424,7 +517,8 @@ export default function ProjectChatPage() {
           attachment_ids: attachmentsForMessage.map((attachment) => attachment.id),
           mode,
           answer_mode: answerMode,
-          top_k: answerMode === "direct" ? 8 : 14,
+          response_depth: responseDepth,
+          top_k: responseDepth === "fast" ? 6 : responseDepth === "deep" ? 14 : 8,
           rerank,
         },
         {
@@ -849,7 +943,7 @@ export default function ProjectChatPage() {
                   message.role === "user" ? (
                     <UserMessageCard key={message.id} message={message} />
                   ) : (
-                    <AssistantMessageCard key={message.id} message={message} />
+                    <AssistantMessageCard key={message.id} message={message} projectId={projectId} />
                   ),
                 )}
                 {pendingQuestion ? (
@@ -1002,6 +1096,17 @@ export default function ProjectChatPage() {
                     <option value="analysis">Analyse structurée</option>
                     <option value="comparison">Comparaison temporelle</option>
                     <option value="decision">Décisions et plan d’action</option>
+                  </Select>
+                  <Select
+                    value={responseDepth}
+                    onChange={(event) => setResponseDepth(event.target.value as ChatResponseDepth)}
+                    className="h-8 w-auto min-w-32 rounded-lg py-0 text-xs"
+                    aria-label="Profondeur de réponse"
+                    disabled={sending || uploadingFiles.length > 0}
+                  >
+                    <option value="fast">Rapide</option>
+                    <option value="standard">Standard</option>
+                    <option value="deep">Approfondie</option>
                   </Select>
                   <Select
                     value={mode}

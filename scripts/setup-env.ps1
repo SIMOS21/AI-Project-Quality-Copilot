@@ -55,11 +55,17 @@ Copy-IfMissing (Join-Path $RepoRoot ".env.example") $rootEnv
 Copy-IfMissing (Join-Path $RepoRoot "backend\.env.example") $backendEnv
 Copy-IfMissing (Join-Path $RepoRoot "frontend\.env.example") $frontendEnv
 
-Set-EnvKeyValue $rootEnv "APP_RELEASE" "007H"
+Set-EnvKeyValue $rootEnv "APP_RELEASE" "007K.1"
 Add-EnvKeyIfMissing $rootEnv "MAX_UPLOAD_SIZE_BYTES" { "26214400" }
 Add-EnvKeyIfMissing $rootEnv "MAX_ARCHIVE_ENTRIES" { "5000" }
 Add-EnvKeyIfMissing $rootEnv "MAX_ARCHIVE_UNCOMPRESSED_BYTES" { "104857600" }
-Set-EnvKeyValue $backendEnv "APP_RELEASE" "007H"
+Add-EnvKeyIfMissing $rootEnv "AGENT_ASYNC_ENABLED" { "true" }
+Add-EnvKeyIfMissing $rootEnv "AGENT_QUEUE_KEY" { "aqc:agent:runs" }
+Add-EnvKeyIfMissing $rootEnv "AGENT_WORKER_POLL_SECONDS" { "5" }
+Add-EnvKeyIfMissing $rootEnv "AGENT_WORKER_CONCURRENCY" { "2" }
+Add-EnvKeyIfMissing $rootEnv "AGENT_RUN_TIMEOUT_SECONDS" { "900" }
+Add-EnvKeyIfMissing $rootEnv "AGENT_STALE_HEARTBEAT_SECONDS" { "180" }
+Set-EnvKeyValue $backendEnv "APP_RELEASE" "007K.1"
 Add-EnvKeyIfMissing $backendEnv "JWT_SECRET_KEY" { New-RandomJwtSecret }
 Add-EnvKeyIfMissing $backendEnv "JWT_ALGORITHM" { "HS256" }
 Add-EnvKeyIfMissing $backendEnv "ACCESS_TOKEN_EXPIRE_MINUTES" { "60" }
@@ -68,6 +74,12 @@ Add-EnvKeyIfMissing $backendEnv "RAW_STORAGE_ROOT" { "./storage/raw" }
 Add-EnvKeyIfMissing $backendEnv "MAX_UPLOAD_SIZE_BYTES" { "26214400" }
 Add-EnvKeyIfMissing $backendEnv "MAX_ARCHIVE_ENTRIES" { "5000" }
 Add-EnvKeyIfMissing $backendEnv "MAX_ARCHIVE_UNCOMPRESSED_BYTES" { "104857600" }
-Set-EnvKeyValue $frontendEnv "NEXT_PUBLIC_APP_RELEASE" "007H"
+Add-EnvKeyIfMissing $backendEnv "AGENT_ASYNC_ENABLED" { "true" }
+Add-EnvKeyIfMissing $backendEnv "AGENT_QUEUE_KEY" { "aqc:agent:runs" }
+Add-EnvKeyIfMissing $backendEnv "AGENT_WORKER_POLL_SECONDS" { "5" }
+Add-EnvKeyIfMissing $backendEnv "AGENT_WORKER_CONCURRENCY" { "2" }
+Add-EnvKeyIfMissing $backendEnv "AGENT_RUN_TIMEOUT_SECONDS" { "900" }
+Add-EnvKeyIfMissing $backendEnv "AGENT_STALE_HEARTBEAT_SECONDS" { "180" }
+Set-EnvKeyValue $frontendEnv "NEXT_PUBLIC_APP_RELEASE" "007K.1"
 
-Write-Host "Environment files are ready. Secrets and local values were preserved; release markers were aligned to 007H."
+Write-Host "Environment files are ready. Secrets and local values were preserved; release markers were aligned to 007K.1."

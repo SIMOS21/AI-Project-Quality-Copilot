@@ -20,7 +20,7 @@ try {
     Invoke-Checked "Validating docker compose configuration" { docker compose config --quiet }
     if ($ForceRebuild) {
         Invoke-Checked "Stopping old containers" { docker compose down --remove-orphans }
-        Invoke-Checked "Rebuilding frontend and backend without cache" { docker compose build --no-cache backend frontend }
+        Invoke-Checked "Rebuilding frontend, backend and Agent worker without cache" { docker compose build --no-cache backend agent-worker frontend }
         Invoke-Checked "Starting fresh containers" { docker compose up -d --force-recreate }
     } else {
         Invoke-Checked "Building and starting the stack" { docker compose up --build -d }

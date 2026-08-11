@@ -47,11 +47,11 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
-    environment:
+    environment: &backend_environment
       # Development fallback only. Override JWT_SECRET_KEY in the root .env
       # for any shared or production-like environment.
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-placeholder-9R8ru1Kc_HpUMt8DcBlszvqeaXvTXYqVfpG_73T95hNEtM0HSbl18fW3_41rOVYr}
-      APP_RELEASE: ${APP_RELEASE:-007H}
+      APP_RELEASE: ${APP_RELEASE:-007K.1}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-quality_copilot}
       REDIS_URL: redis://redis:6379/0
       RAW_STORAGE_ROOT: /app/storage/raw
@@ -136,6 +136,12 @@ services:
       CHAT_SEMANTIC_CACHE_FAIL_OPEN: ${CHAT_SEMANTIC_CACHE_FAIL_OPEN:-true}
       CHAT_STREAM_CHUNK_CHARS: ${CHAT_STREAM_CHUNK_CHARS:-96}
       LLM_TELEMETRY_ENABLED: ${LLM_TELEMETRY_ENABLED:-true}
+      AGENT_ASYNC_ENABLED: ${AGENT_ASYNC_ENABLED:-true}
+      AGENT_QUEUE_KEY: ${AGENT_QUEUE_KEY:-aqc:agent:runs}
+      AGENT_WORKER_POLL_SECONDS: ${AGENT_WORKER_POLL_SECONDS:-5}
+      AGENT_WORKER_CONCURRENCY: ${AGENT_WORKER_CONCURRENCY:-2}
+      AGENT_RUN_TIMEOUT_SECONDS: ${AGENT_RUN_TIMEOUT_SECONDS:-900}
+      AGENT_STALE_HEARTBEAT_SECONDS: ${AGENT_STALE_HEARTBEAT_SECONDS:-180}
     volumes:
       - raw_storage:/app/storage/raw
     ports:
@@ -154,17 +160,42 @@ services:
       retries: 5
       start_period: 15s
 
+  agent-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.agent_worker"]
+    environment:
+      <<: *backend_environment
+      AGENT_ASYNC_ENABLED: "true"
+    volumes:
+      - raw_storage:/app/storage/raw
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - python -c "import os,redis; redis.from_url(os.environ['REDIS_URL']).ping()" || exit 1
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
-        NEXT_PUBLIC_APP_RELEASE: ${APP_RELEASE:-007H}
+        NEXT_PUBLIC_APP_RELEASE: ${APP_RELEASE:-007K.1}
     restart: unless-stopped
     environment:
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
-      NEXT_PUBLIC_APP_RELEASE: ${APP_RELEASE:-007H}
+      NEXT_PUBLIC_APP_RELEASE: ${APP_RELEASE:-007K.1}
     ports:
       - "3000:3000"
     depends_on:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import uuid
 from collections.abc import Iterator
@@ -61,6 +62,7 @@ from app.services.chat_service import (
     list_conversations,
     send_message,
 )
+from app.services.chat_export_service import export_chat_message
 from app.services.llm_telemetry_service import get_chat_telemetry
 from app.services.project_service import ProjectNotFoundError
 from app.services.retrieval_service import RetrievalServiceError
@@ -431,6 +433,7 @@ def ask(
             question=payload.question,
             mode=payload.mode,
             answer_mode=payload.answer_mode,
+            response_depth=payload.response_depth,
             top_k=payload.top_k,
             candidate_k=payload.candidate_k,
             document_ids=payload.document_ids,
@@ -488,6 +491,7 @@ def ask_stream(
                 question=payload.question,
                 mode=payload.mode,
                 answer_mode=payload.answer_mode,
+                response_depth=payload.response_depth,
                 top_k=payload.top_k,
                 candidate_k=payload.candidate_k,
                 document_ids=payload.document_ids,
@@ -519,6 +523,37 @@ def ask_stream(
         headers={
             "Cache-Control": "no-cache, no-transform",
             "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get(
+    "/projects/{project_id}/chat/messages/{message_id}/export",
+)
+def export_message(
+    project_id: uuid.UUID,
+    message_id: uuid.UUID,
+    format: str = Query(pattern="^(docx|pdf)$"),
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> StreamingResponse:
+    try:
+        exported = export_chat_message(
+            db,
+            actor=actor,
+            project_id=project_id,
+            message_id=message_id,
+            export_format=format,
+        )
+    except (ProjectNotFoundError, ChatServiceError) as exc:
+        _raise_chat_error(exc)
+        raise AssertionError("unreachable")
+    return StreamingResponse(
+        io.BytesIO(exported.content),
+        media_type=exported.media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{exported.filename}"',
+            "Cache-Control": "private, no-store",
         },
     )
 

@@ -6,13 +6,15 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.agent import (
     AgentActionStatus,
     AgentActionType,
+    AgentAnalysisDepth,
     AgentExecutionStatus,
     AgentFollowUpStatus,
+    AgentMissionType,
     AgentRunStatus,
     AgentSeverity,
     AgentToolCallStatus,
@@ -24,8 +26,28 @@ class AgentRunRequest(BaseModel):
     objective: str = Field(
         default="Analyser la qualité du projet, identifier les risques et proposer des actions.",
         min_length=10,
-        max_length=2000,
+        max_length=4000,
     )
+    mission_type: AgentMissionType = AgentMissionType.CUSTOM
+    analysis_depth: AgentAnalysisDepth = AgentAnalysisDepth.STANDARD
+    period_start_year: int | None = Field(default=None, ge=1900, le=2200)
+    period_end_year: int | None = Field(default=None, ge=1900, le=2200)
+    document_ids: list[uuid.UUID] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_period(self) -> "AgentRunRequest":
+        if (
+            self.period_start_year is not None
+            and self.period_end_year is not None
+            and self.period_start_year > self.period_end_year
+        ):
+            raise ValueError("period_start_year must be before or equal to period_end_year")
+        return self
+
+
+class AgentRunCancelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class AgentExecutionConfirmRequest(BaseModel):
@@ -52,13 +74,26 @@ class AgentRunPublic(BaseModel):
     project_id: uuid.UUID
     initiated_by: uuid.UUID
     status: AgentRunStatus
+    mission_type: AgentMissionType
+    analysis_depth: AgentAnalysisDepth
     objective: str
+    configuration: dict[str, Any]
     plan: list[dict[str, Any]]
     summary: str | None
     provider: str | None
     model: str | None
     safe_error_message: str | None
-    started_at: datetime
+    progress_stage: str | None
+    progress_message: str | None
+    progress_pct: int
+    attempt_count: int
+    queued_at: datetime
+    started_at: datetime | None
+    heartbeat_at: datetime | None
+    cancellation_requested_at: datetime | None
+    cancelled_at: datetime | None
+    cancelled_by_user_id: uuid.UUID | None
+    cancel_reason: str | None
     completed_at: datetime | None
     created_at: datetime
 
@@ -86,6 +121,7 @@ class AgentFindingPublic(BaseModel):
     severity: AgentSeverity
     title: str
     description: str
+    analysis: dict[str, Any]
     evidence: list[dict[str, Any]]
     created_at: datetime
 

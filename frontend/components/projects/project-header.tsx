@@ -15,6 +15,7 @@ export function ProjectHeader({ project, actions }: { project: Project; actions?
     { href: `/projects/${project.id}/documents`, label: "Documents", icon: "file" as const },
     { href: `/projects/${project.id}/processing`, label: "Traitements", icon: "activity" as const },
     { href: `/projects/${project.id}/quality`, label: "Qualité", icon: "quality" as const },
+    { href: `/projects/${project.id}/evaluation`, label: "Évaluation", icon: "trend" as const },
     { href: `/projects/${project.id}/search`, label: "Recherche", icon: "search" as const },
     { href: `/projects/${project.id}/chat`, label: "Chat IA", icon: "chat" as const },
     { href: `/projects/${project.id}/agents`, label: "Agents", icon: "sparkles" as const },

@@ -1,19 +1,117 @@
 # AI Project Quality Copilot
 
-## Task 007H — Professional Evidence Explorer & RAG Reliability
+## Task 007K.1 — Scientific Benchmark Stabilization
 
-Task 007H improves the enterprise RAG pipeline with deterministic business
-relevance scoring, near-duplicate removal, noisy OCR filtering, reliable
-document-year inference, evidence categories and lifecycle signals. The Search
-workspace now exposes filters, a temporal evidence view, source opening and CSV
-or Markdown evidence exports. Chat and Agents reuse the same ranked evidence.
+007K.1 adds benchmark modes (Smoke / Regression / Gold), a 40-case PACC P149995 curated suite, explicit metric definitions, a single relevance unit per case, and a transparent automatic retrieval-strategy recommendation. The Evaluation page is UTF-8-clean and exposes category/difficulty metadata for the gold set. See `docs/ai/evaluation/TASK_007K_BENCHMARK_METHOD.md`.
+
+## Task 007K — Business Quality Intelligence & RAG/LLM Benchmark
+
+Task 007K adds a reproducible evaluation layer on top of the stabilized 007J Agent workflow.
+The new **Évaluation** project tab compares lexical FTS, dense pgvector, hybrid RRF and hybrid
++ reranking on the same evidence-anchored cases, persists benchmark history, consolidates LLM
+operational quality telemetry, and separates technical/documentary quality from sourced business
+dimensions. Missing business evidence is reported as **Non évalué**, never as an artificial 100/100.
+
+Main endpoints:
+
+```text
+POST /api/v1/projects/{project_id}/evaluation/runs
+GET  /api/v1/projects/{project_id}/evaluation/runs/latest
+GET  /api/v1/projects/{project_id}/evaluation/quality-intelligence
+GET  /api/v1/projects/{project_id}/evaluation/runs/{run_id}/report
+```
+
+Default benchmark cases are bootstrapped from the latest completed controlled Agent mission and
+its persisted citations. See `docs/ai/evaluation/TASK_007K_BENCHMARK_METHOD.md` for methodology.
+
+---
+
+## Task 007J — Production Mission Orchestration
+
+Task 007J productionizes the controlled Agent workflow exposed by the PACC
+2017–2026 validation. It fixes the Chat-to-Agent mission-size mismatch, removes
+the synchronous long-running HTTP execution path in Docker, and makes mission
+lifecycle visible and controllable from the frontend.
+
+### Mission execution architecture
+
+```text
+POST /agents/runs
+        |
+        v
+   queued (202)
+        |
+        v
+ Redis mission queue
+        |
+        v
+ dedicated agent-worker
+        |
+        +--> running --> completed
+        |          \--> failed / timed out
+        \--> cancelled before start
+
+running --> cancelling --> cancelled
+failed/cancelled --> retry --> new queued run
+```
+
+The worker publishes progress stages and heartbeats. Stale running missions are
+recovered as failed instead of blocking a project indefinitely. Cancellation is
+cooperative: the worker stops at the next safe checkpoint and preserves already
+persisted evidence and findings. Sensitive actions remain impossible until the
+mission is fully completed and explicitly approved by a human.
+
+### Agent UX
+
+The mission composer now supports a mission type, analysis depth, optional period
+and a 4,000-character business objective. The run page polls progress in the
+background, exposes **Annuler** and **Relancer**, and renders findings as business
+objects (fact, gap, probable cause, impact, confidence and evidence). Corrective
+action cards also expose recommended owner, target delay, expected result, closure
+evidence, dependencies and risk if not done.
+
+### Migration and local verification
+
+The Alembic head is now:
+
+```text
+e4c7b2a9d105
+```
+
+`agent_runs.objective` is migrated from `VARCHAR(500)` to `TEXT`. The migration
+also adds mission lifecycle/progress fields and structured finding analysis.
 
 ```powershell
 .\scripts\start-dev.ps1 -ForceRebuild
-.\scripts\verify-task-007h.ps1
+.\scripts\verify-task-007j.ps1
 ```
 
-Both checks must report release `007H`. A different UI/API release means an old
+The standard Compose stack now includes a dedicated `agent-worker` service in
+addition to PostgreSQL, Redis, backend and frontend.
+
+## Task 007I — Decision-Grade RAG Chat
+
+Task 007I turns the grounded Chat into a faster decision workspace. The user can
+choose a **Rapide**, **Standard** or **Approfondie** response profile. Each profile
+applies an explicit evidence budget, limits context size and conversation history,
+and records the selected evidence count, provider-call count and response path.
+
+Standard and fast professional requests no longer trigger repeated remote citation
+repair calls. If the first provider answer is unusable, the backend returns a safe,
+deterministic evidence brief. Deep mode remains available when a second citation
+repair pass is intentionally required.
+
+The Chat also detects explicit information gaps such as a requested professional
+e-mail address that is absent from the retrieved evidence, without calling the LLM.
+Inline citations are clickable, long analyses are collapsible, answers can be
+exported to Word or PDF, and an answer can prefill a controlled Agent mission.
+
+```powershell
+.\scripts\start-dev.ps1 -ForceRebuild
+.\scripts\verify-task-007i.ps1
+```
+
+Both checks must report release `007I`. A different UI/API release means an old
 Docker image is still running.
 
 ## Stack

@@ -36,7 +36,7 @@ from app.models.user import User
 from app.repositories.chat_repository import ChatRepository
 from app.repositories.llm_telemetry_repository import LLMTelemetryRepository
 from app.retrieval.query_planner import plan_query
-from app.schemas.chat import ChatAnswerMode
+from app.schemas.chat import ChatAnswerMode, ChatResponseDepth
 from app.schemas.retrieval import RetrievalMode
 from app.services.professional_evidence_service import (
     ProfessionalEvidenceBundle,
@@ -112,6 +112,19 @@ class GeneratedAnswer:
     cache_hit: bool
     cache_similarity: float | None
     grounding_failure_reason: str | None
+    provider_call_count: int = 0
+    response_path: str = "provider"
+
+
+@dataclass(frozen=True)
+class ChatEvidenceBudget:
+    top_k: int
+    candidate_k: int
+    max_sources: int
+    max_context_chars: int
+    max_source_chars: int
+    max_history_messages: int
+    allow_citation_repair: bool
 
 
 def _clean_title(value: str | None, fallback: str = "Nouvelle conversation") -> str:
@@ -127,33 +140,168 @@ def _title_from_question(question: str) -> str:
     return (cleaned[:77].rstrip() + "…") if len(cleaned) > 80 else cleaned
 
 
-def _answer_contract(answer_mode: ChatAnswerMode) -> str:
+def _evidence_budget(
+    settings: Settings,
+    *,
+    answer_mode: ChatAnswerMode,
+    response_depth: ChatResponseDepth,
+    requested_top_k: int,
+    requested_candidate_k: int | None,
+) -> ChatEvidenceBudget:
+    if response_depth == ChatResponseDepth.FAST:
+        max_sources = 4 if answer_mode == ChatAnswerMode.DIRECT else 6
+        top_k = min(settings.chat_max_top_k, max(4, min(requested_top_k, max_sources)))
+        return ChatEvidenceBudget(
+            top_k=top_k,
+            candidate_k=max(top_k, min(requested_candidate_k or 36, 36)),
+            max_sources=max_sources,
+            max_context_chars=min(settings.chat_max_context_chars, 9_000),
+            max_source_chars=1_100,
+            max_history_messages=min(settings.chat_max_history_messages, 4),
+            allow_citation_repair=False,
+        )
+    if response_depth == ChatResponseDepth.DEEP:
+        top_k = min(
+            settings.chat_max_top_k,
+            max(requested_top_k, settings.retrieval_complex_top_k),
+        )
+        return ChatEvidenceBudget(
+            top_k=top_k,
+            candidate_k=max(
+                requested_candidate_k or 0,
+                settings.retrieval_complex_candidate_k,
+                top_k,
+            ),
+            max_sources=min(settings.chat_max_top_k, max(12, top_k)),
+            max_context_chars=settings.chat_max_context_chars,
+            max_source_chars=2_400,
+            max_history_messages=settings.chat_max_history_messages,
+            allow_citation_repair=True,
+        )
+    max_sources = 6 if answer_mode == ChatAnswerMode.DIRECT else 8
+    if answer_mode in {ChatAnswerMode.COMPARISON, ChatAnswerMode.DECISION}:
+        max_sources = 10
+    top_k = min(settings.chat_max_top_k, max(6, min(requested_top_k, max_sources)))
+    return ChatEvidenceBudget(
+        top_k=top_k,
+        candidate_k=max(top_k, min(requested_candidate_k or 50, 60)),
+        max_sources=max_sources,
+        max_context_chars=min(settings.chat_max_context_chars, 14_000),
+        max_source_chars=1_600,
+        max_history_messages=min(settings.chat_max_history_messages, 8),
+        allow_citation_repair=answer_mode == ChatAnswerMode.DIRECT,
+    )
+
+
+def _select_chat_evidence(
+    results: list[ScoredRetrievalResult],
+    *,
+    budget: ChatEvidenceBudget,
+    answer_mode: ChatAnswerMode,
+) -> list[ScoredRetrievalResult]:
+    selected: list[ScoredRetrievalResult] = []
+    selected_ids: set[uuid.UUID] = set()
+    per_document: dict[uuid.UUID, int] = {}
+    selected_years: set[int] = set()
+
+    def add(result: ScoredRetrievalResult, *, prefer_diversity: bool = False) -> bool:
+        chunk_id = result.context.chunk.id
+        document_id = result.context.document.id
+        if chunk_id in selected_ids or len(selected) >= budget.max_sources:
+            return False
+        if per_document.get(document_id, 0) >= 2:
+            return False
+        year = result.document_year
+        if prefer_diversity and year is not None and year in selected_years:
+            return False
+        selected.append(result)
+        selected_ids.add(chunk_id)
+        per_document[document_id] = per_document.get(document_id, 0) + 1
+        if year is not None:
+            selected_years.add(year)
+        return True
+
+    if answer_mode in {ChatAnswerMode.COMPARISON, ChatAnswerMode.DECISION}:
+        for result in results:
+            add(result, prefer_diversity=True)
+    for result in results:
+        add(result)
+    return selected
+
+
+_EMAIL_REQUEST_RE = re.compile(
+    r"\b(?:e-?mail|courriel|adresse électronique|adresse e-mail)\b",
+    re.IGNORECASE,
+)
+_EMAIL_VALUE_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.IGNORECASE)
+
+
+def _explicit_information_gap(
+    question: str,
+    included_results: list[ScoredRetrievalResult],
+) -> tuple[str, list[int]] | None:
+    if not _EMAIL_REQUEST_RE.search(question):
+        return None
+    contents = [result.context.chunk.content for result in included_results]
+    if any(_EMAIL_VALUE_RE.search(content) for content in contents):
+        return None
+    ranks = list(range(1, min(3, len(included_results)) + 1))
+    if not ranks:
+        return None
+    citations = "".join(f"[S{rank}]" for rank in ranks)
+    answer = (
+        "## Réponse\n"
+        "L’adresse e-mail professionnelle demandée n’est pas explicitement "
+        f"présente dans les preuves récupérées. {citations}\n\n"
+        "## Ce qui est établi\n"
+        f"- Les documents consultés traitent du sujet demandé, mais ne fournissent "
+        f"pas de coordonnée e-mail vérifiable. {citations}\n\n"
+        "## Information à obtenir\n"
+        f"- Le nom officiellement désigné et son adresse e-mail doivent être "
+        f"confirmés dans un annuaire, une décision de nomination ou un document "
+        f"de gouvernance explicite. {citations}"
+    )
+    return answer, ranks
+
+
+def _answer_contract(answer_mode: ChatAnswerMode, response_depth: ChatResponseDepth) -> str:
+    depth_instruction = {
+        ChatResponseDepth.FAST: "Reste concis : 250 à 500 mots maximum.",
+        ChatResponseDepth.STANDARD: "Vise une réponse exploitable de 500 à 900 mots.",
+        ChatResponseDepth.DEEP: "Fournis une analyse approfondie, sans répétition inutile.",
+    }[response_depth]
     if answer_mode == ChatAnswerMode.DIRECT:
         return (
             "Réponds directement à la question en quelques paragraphes. "
-            "Commence par la conclusion, puis donne les preuves essentielles."
+            "Commence par la conclusion, puis donne les preuves essentielles. "
+            + depth_instruction
         )
     if answer_mode == ChatAnswerMode.COMPARISON:
         return (
             "Structure la réponse avec : 1) conclusion exécutive ; "
             "2) tableau Sujet | Engagement initial | Situation récente | Écart ; "
             "3) retards et changements de périmètre ; 4) limites de preuve. "
-            "Chaque ligne factuelle du tableau doit contenir ses citations."
+            "Chaque ligne factuelle du tableau doit contenir ses citations. "
+            + depth_instruction
         )
     if answer_mode == ChatAnswerMode.DECISION:
         return (
             "Structure la réponse avec : 1) diagnostic ; 2) décisions prioritaires ; "
             "3) plan d'action 30/60/90 jours ; 4) responsables et preuves de clôture ; "
             "5) risques et limites. Distingue clairement les faits sourcés des "
-            "recommandations proposées à partir de ces faits."
+            "recommandations proposées à partir de ces faits. "
+            + depth_instruction
         )
     return (
         "Structure la réponse avec : 1) conclusion exécutive ; 2) constats clés ; "
-        "3) risques et écarts ; 4) actions recommandées ; 5) limites de preuve."
+        "3) risques et écarts ; 4) actions recommandées ; 5) limites de preuve. "
+        + depth_instruction
     )
 
 
-def _system_prompt(answer_mode: ChatAnswerMode) -> str:
+def _system_prompt(
+    answer_mode: ChatAnswerMode, response_depth: ChatResponseDepth
+) -> str:
     return (
         "Tu es l'assistant professionnel de décision de AI Project Quality Copilot.\n"
         "Réponds dans la langue de l'utilisateur et utilise uniquement les "
@@ -174,7 +322,7 @@ def _system_prompt(answer_mode: ChatAnswerMode) -> str:
         "Pour les comparaisons temporelles, distingue engagement initial, résultat "
         "observé, retard, annulation, réallocation, restructuration et situation la "
         "plus récente. Ne confonds jamais une cible avec un résultat atteint.\n"
-        f"Contrat de réponse : {_answer_contract(answer_mode)}\n"
+        f"Contrat de réponse : {_answer_contract(answer_mode, response_depth)}\n"
         "Si aucune source ne répond même partiellement à la question, réponds exactement : "
         f"{INSUFFICIENT_EVIDENCE_MESSAGE}"
     )
@@ -186,6 +334,7 @@ def _repair_prompt(
     context_prompt: str,
     original_answer: str,
     answer_mode: ChatAnswerMode,
+    response_depth: ChatResponseDepth,
 ) -> list[LLMMessage]:
     return [
         LLMMessage(
@@ -196,7 +345,7 @@ def _repair_prompt(
                 "démontrées parce qu'une sous-question manque de preuve. Ajoute une "
                 "citation valide à chaque phrase factuelle, élément de liste et ligne "
                 "de tableau. N'ajoute aucun fait. "
-                f"Respecte ce format : {_answer_contract(answer_mode)} "
+                f"Respecte ce format : {_answer_contract(answer_mode, response_depth)} "
                 "Si aucune source ne répond même partiellement, retourne exactement : "
                 f"{INSUFFICIENT_EVIDENCE_MESSAGE}"
             ),
@@ -210,7 +359,9 @@ def _repair_prompt(
         ),
     ]
 
-def _source_block(rank: int, result: ScoredRetrievalResult) -> str:
+def _source_block(
+    rank: int, result: ScoredRetrievalResult, *, max_content_chars: int
+) -> str:
     chunk = result.context.chunk
     document = result.context.document
     version = result.context.version
@@ -235,7 +386,10 @@ def _source_block(rank: int, result: ScoredRetrievalResult) -> str:
             f'status="{escape(",".join(result.status_signals), quote=True)}"'
         )
     safe_summary = escape(result.evidence_summary, quote=False)
-    safe_content = escape(chunk.content, quote=False)
+    compact_content = _WHITESPACE_RE.sub(" ", chunk.content).strip()
+    if len(compact_content) > max_content_chars:
+        compact_content = compact_content[: max_content_chars - 1].rstrip() + "…"
+    safe_content = escape(compact_content, quote=False)
     return (
         f"<source {' '.join(attributes)}>\n"
         f"<summary>{safe_summary}</summary>\n"
@@ -266,15 +420,18 @@ def _validated_source_ranks(text: str, source_count: int) -> list[int] | None:
 
 
 def _build_context(
-    outcome: RetrievalOutcome,
+    results: list[ScoredRetrievalResult],
     max_chars: int,
+    max_source_chars: int,
     bundle: ProfessionalEvidenceBundle | None = None,
 ) -> tuple[str, list[ScoredRetrievalResult]]:
     blocks: list[str] = []
     included: list[ScoredRetrievalResult] = []
     used = 0
-    for rank, result in enumerate(outcome.results, start=1):
-        block = _source_block(rank, result)
+    for rank, result in enumerate(results, start=1):
+        block = _source_block(
+            rank, result, max_content_chars=max_source_chars
+        )
         if blocks and used + len(block) > max_chars:
             break
         if not blocks and len(block) > max_chars:
@@ -365,6 +522,7 @@ def _cache_scope(
     *,
     mode: RetrievalMode,
     answer_mode: ChatAnswerMode,
+    response_depth: ChatResponseDepth,
     top_k: int,
     candidate_k: int | None,
     document_ids: list[uuid.UUID],
@@ -377,6 +535,7 @@ def _cache_scope(
     return {
         "mode": mode.value,
         "answer_mode": answer_mode.value,
+        "response_depth": response_depth.value,
         "top_k": top_k,
         "candidate_k": candidate_k,
         "document_ids": sorted(str(value) for value in document_ids),
@@ -630,11 +789,18 @@ def _generate_from_sources(
     context_prompt: str,
     included_results: list[ScoredRetrievalResult],
     answer_mode: ChatAnswerMode,
+    response_depth: ChatResponseDepth,
+    budget: ChatEvidenceBudget,
     bundle: ProfessionalEvidenceBundle | None,
 ) -> GeneratedAnswer:
     provider = get_llm_provider(settings)
-    messages = [LLMMessage(role="system", content=_system_prompt(answer_mode))]
-    for item in history:
+    messages = [
+        LLMMessage(
+            role="system",
+            content=_system_prompt(answer_mode, response_depth),
+        )
+    ]
+    for item in history[-budget.max_history_messages :]:
         messages.append(LLMMessage(role=item.role.value, content=item.content))
     messages.extend(
         [
@@ -643,6 +809,7 @@ def _generate_from_sources(
         ]
     )
     completion = provider.complete(messages)
+    provider_call_count = 1
     ranks = _validated_source_ranks(completion.text, len(included_results))
     repaired = False
 
@@ -677,9 +844,14 @@ def _generate_from_sources(
                 cache_hit=False,
                 cache_similarity=None,
                 grounding_failure_reason="deterministic_grounded_fallback",
+                provider_call_count=provider_call_count,
+                response_path="deterministic_fallback",
             )
 
-    for _ in range(settings.chat_citation_repair_attempts):
+    repair_attempts = (
+        settings.chat_citation_repair_attempts if budget.allow_citation_repair else 0
+    )
+    for _ in range(repair_attempts):
         if ranks is not None:
             break
         repaired_completion = provider.complete(
@@ -688,9 +860,11 @@ def _generate_from_sources(
                 context_prompt=context_prompt,
                 original_answer=completion.text,
                 answer_mode=answer_mode,
+                response_depth=response_depth,
             )
         )
         completion = _combined_completion(completion, repaired_completion)
+        provider_call_count += 1
         ranks = _validated_source_ranks(completion.text, len(included_results))
         repaired = True
 
@@ -722,6 +896,8 @@ def _generate_from_sources(
                     cache_hit=False,
                     cache_similarity=None,
                     grounding_failure_reason="deterministic_grounded_fallback",
+                    provider_call_count=provider_call_count,
+                    response_path="deterministic_fallback",
                 )
         return GeneratedAnswer(
             answer=INSUFFICIENT_EVIDENCE_MESSAGE,
@@ -732,6 +908,8 @@ def _generate_from_sources(
             cache_hit=False,
             cache_similarity=None,
             grounding_failure_reason="invalid_or_missing_citations",
+            provider_call_count=provider_call_count,
+            response_path="rejected_provider_answer",
         )
 
     return GeneratedAnswer(
@@ -743,6 +921,8 @@ def _generate_from_sources(
         cache_hit=False,
         cache_similarity=None,
         grounding_failure_reason=None,
+        provider_call_count=provider_call_count,
+        response_path="provider_repaired" if repaired else "provider",
     )
 
 
@@ -756,6 +936,7 @@ def _generate_answer(
     question: str,
     mode: RetrievalMode,
     answer_mode: ChatAnswerMode,
+    response_depth: ChatResponseDepth,
     top_k: int,
     candidate_k: int | None,
     document_ids: list[uuid.UUID],
@@ -771,23 +952,19 @@ def _generate_answer(
         max_variants=settings.retrieval_query_max_variants,
     )
     professional_mode = answer_mode != ChatAnswerMode.DIRECT or query_plan.complex_query
-    effective_top_k = min(
-        settings.chat_max_top_k,
-        max(
-            top_k,
-            settings.retrieval_complex_top_k if professional_mode else top_k,
-        ),
+    budget = _evidence_budget(
+        settings,
+        answer_mode=answer_mode,
+        response_depth=response_depth,
+        requested_top_k=top_k,
+        requested_candidate_k=candidate_k,
     )
-    effective_candidate_k = candidate_k
-    if professional_mode:
-        effective_candidate_k = max(
-            candidate_k or 0,
-            settings.retrieval_complex_candidate_k,
-            effective_top_k,
-        )
+    effective_top_k = budget.top_k
+    effective_candidate_k = budget.candidate_k
     scope = _cache_scope(
         mode=mode,
         answer_mode=answer_mode,
+        response_depth=response_depth,
         top_k=effective_top_k,
         candidate_k=effective_candidate_k,
         document_ids=document_ids,
@@ -841,6 +1018,8 @@ def _generate_answer(
                 cache_hit=True,
                 cache_similarity=cached.similarity,
                 grounding_failure_reason=None,
+                provider_call_count=0,
+                response_path="semantic_cache",
             ),
             metadata,
         )
@@ -910,15 +1089,58 @@ def _generate_answer(
                 cache_hit=False,
                 cache_similarity=None,
                 grounding_failure_reason="no_retrieval_evidence",
+                provider_call_count=0,
+                response_path="no_evidence",
             ),
             metadata,
         )
 
+    selected_results = _select_chat_evidence(
+        outcome.results,
+        budget=budget,
+        answer_mode=answer_mode,
+    )
     context_prompt, included_results = _build_context(
-        outcome,
-        settings.chat_max_context_chars,
+        selected_results,
+        budget.max_context_chars,
+        budget.max_source_chars,
         bundle,
     )
+    metadata.update(
+        {
+            "response_depth": response_depth.value,
+            "selected_evidence_count": len(included_results),
+            "context_chars": len(context_prompt),
+            "evidence_budget": {
+                "top_k": budget.top_k,
+                "candidate_k": budget.candidate_k,
+                "max_sources": budget.max_sources,
+                "max_context_chars": budget.max_context_chars,
+                "max_history_messages": budget.max_history_messages,
+                "citation_repair_allowed": budget.allow_citation_repair,
+            },
+        }
+    )
+    explicit_gap = _explicit_information_gap(question, included_results)
+    if explicit_gap is not None:
+        answer, ranks = explicit_gap
+        return (
+            GeneratedAnswer(
+                answer=answer,
+                grounded=True,
+                snapshots=[
+                    _snapshot(rank, included_results[rank - 1]) for rank in ranks
+                ],
+                completion=None,
+                citation_repaired=False,
+                cache_hit=False,
+                cache_similarity=None,
+                grounding_failure_reason="explicit_information_not_found",
+                provider_call_count=0,
+                response_path="explicit_information_gap",
+            ),
+            metadata,
+        )
     generated = _generate_from_sources(
         settings=settings,
         question=question,
@@ -926,6 +1148,8 @@ def _generate_answer(
         context_prompt=context_prompt,
         included_results=included_results,
         answer_mode=answer_mode,
+        response_depth=response_depth,
+        budget=budget,
         bundle=bundle,
     )
     if generated.grounded and not (
@@ -1043,6 +1267,8 @@ def _usage_metadata(generated: GeneratedAnswer) -> dict:
         "cache_similarity": generated.cache_similarity,
         "citation_repaired": generated.citation_repaired,
         "grounding_failure_reason": generated.grounding_failure_reason,
+        "provider_call_count": generated.provider_call_count,
+        "response_path": generated.response_path,
     }
 
 
@@ -1063,6 +1289,7 @@ def send_message(
     source_kinds: list[ChunkSourceKind],
     rerank: bool,
     answer_mode: ChatAnswerMode = ChatAnswerMode.ANALYSIS,
+    response_depth: ChatResponseDepth = ChatResponseDepth.STANDARD,
 ) -> MessagePairOutcome:
     project = get_project(db, actor=actor, project_id=project_id)
     if project.status == ProjectStatus.ARCHIVED:
@@ -1128,6 +1355,7 @@ def send_message(
             question=question,
             mode=mode,
             answer_mode=answer_mode,
+            response_depth=response_depth,
             top_k=effective_top_k,
             candidate_k=candidate_k,
             document_ids=scoped_document_ids,
@@ -1171,6 +1399,10 @@ def send_message(
             "cache_similarity": generated.cache_similarity,
             "citation_repaired": generated.citation_repaired,
             "grounding_failure_reason": generated.grounding_failure_reason,
+        "provider_call_count": generated.provider_call_count,
+        "response_path": generated.response_path,
+            "provider_call_count": generated.provider_call_count,
+            "response_path": generated.response_path,
             "attachment_ids": [str(item.id) for item in selected_attachments],
             "attachment_document_ids": [
                 str(item.document_id) for item in selected_attachments
