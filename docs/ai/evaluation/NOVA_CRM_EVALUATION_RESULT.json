@@ -1,0 +1,71 @@
+{
+  "document": "/mnt/data/task006e_work/ai-project-quality-copilot-task-006d/docs/ai/fixtures/Dossier_Projet_NOVA_CRM_Atlas_Distribution.pdf",
+  "page_count": 8,
+  "expected_page_count": 8,
+  "unit_count": 70,
+  "chunk_count": 70,
+  "table_count": 22,
+  "text_block_count": 48,
+  "skipped_running_text_count": 8,
+  "cases_passed": 6,
+  "cases_total": 6,
+  "pass_rate": 1.0,
+  "cases": [
+    {
+      "case_id": "incident-i021",
+      "passed": true,
+      "expected_page": 5,
+      "matched_pages": [
+        5
+      ],
+      "missing_terms": []
+    },
+    {
+      "case_id": "change-cr14",
+      "passed": true,
+      "expected_page": 6,
+      "matched_pages": [
+        6
+      ],
+      "missing_terms": []
+    },
+    {
+      "case_id": "budget-total",
+      "passed": true,
+      "expected_page": 4,
+      "matched_pages": [
+        4
+      ],
+      "missing_terms": []
+    },
+    {
+      "case_id": "go-live-date",
+      "passed": true,
+      "expected_page": 2,
+      "matched_pages": [
+        2
+      ],
+      "missing_terms": []
+    },
+    {
+      "case_id": "critical-risk-r04",
+      "passed": true,
+      "expected_page": 5,
+      "matched_pages": [
+        5
+      ],
+      "missing_terms": []
+    },
+    {
+      "case_id": "quality-manager",
+      "passed": true,
+      "expected_page": 3,
+      "matched_pages": [
+        2,
+        3,
+        8
+      ],
+      "missing_terms": []
+    }
+  ]
+}

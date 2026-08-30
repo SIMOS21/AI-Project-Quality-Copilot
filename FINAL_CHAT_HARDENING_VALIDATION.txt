@@ -1,0 +1,8 @@
+FINAL CHAT HARDENING VALIDATION
+date=2026-08-28
+python_chat_service_compile=PASS
+isolated_finance_and_citation_regression=PASS
+frontend_tsx_transpile=PASS
+citation_ui_label=PASS
+finance_ui_badge=PASS
+finance_cache_bypass=PASS

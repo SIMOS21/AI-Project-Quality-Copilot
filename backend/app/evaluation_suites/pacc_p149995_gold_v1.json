@@ -1,0 +1,684 @@
+{
+  "suite_id": "pacc-p149995-gold-v1",
+  "title": "PACC Casablanca P149995 — Gold benchmark v1",
+  "version": "1.0",
+  "scope": "2017-2026",
+  "methodology": "Curated document-level gold set with deterministic chunk anchors resolved from expected source documents and anchor terms. No-answer cases are retained for answerability review and excluded from retrieval relevance metrics.",
+  "cases": [
+    {
+      "id": "pacc-factual-01",
+      "category": "factuel",
+      "difficulty": "easy",
+      "query": "Quels étaient les objectifs de développement du Programme d'appui à la Commune de Casablanca lors de sa conception initiale en 2017 ?",
+      "expected_filenames": [
+        "01_PAD_2017_FR_Programme_Initial.pdf"
+      ],
+      "anchor_terms": [
+        "objectif de développement du programme",
+        "programme development objective",
+        "environnement des affaires",
+        "accès aux services"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-factual-02",
+      "category": "factuel",
+      "difficulty": "easy",
+      "query": "Quelle était la date de clôture initiale du programme avant les restructurations et extensions ultérieures ?",
+      "expected_filenames": [
+        "01_PAD_2017_FR_Programme_Initial.pdf",
+        "05_Financement_Additionnel_2022.pdf"
+      ],
+      "anchor_terms": [
+        "date de clôture",
+        "closing date",
+        "September 30, 2022",
+        "30 septembre 2022"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-factual-03",
+      "category": "factuel",
+      "difficulty": "medium",
+      "query": "Quels indicateurs liés aux décaissements (DLI) structurent le programme et quel rôle jouent-ils dans le financement ?",
+      "expected_filenames": [
+        "01_PAD_2017_FR_Programme_Initial.pdf",
+        "05_Financement_Additionnel_2022.pdf"
+      ],
+      "anchor_terms": [
+        "Disbursement Linked Indicator",
+        "DLI",
+        "indicateur lié au décaissement",
+        "décaissement"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-factual-04",
+      "category": "factuel",
+      "difficulty": "medium",
+      "query": "Quel était le niveau global de risque du programme au moment du financement additionnel de 2022 ?",
+      "expected_filenames": [
+        "05_Financement_Additionnel_2022.pdf"
+      ],
+      "anchor_terms": [
+        "Overall Risk",
+        "Substantial",
+        "KEY RISKS",
+        "risque global"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-temporal-01",
+      "category": "temporel",
+      "difficulty": "hard",
+      "query": "Comment la notation globale du risque du programme a-t-elle évolué entre le financement additionnel de 2022 et l'ISR de novembre 2025 ?",
+      "expected_filenames": [
+        "05_Financement_Additionnel_2022.pdf",
+        "08_ISR_Novembre_2025_Sequence_16.pdf"
+      ],
+      "anchor_terms": [
+        "Overall Risk",
+        "Overall Risk Rating",
+        "Substantial",
+        "Moderate"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-temporal-02",
+      "category": "temporel",
+      "difficulty": "hard",
+      "query": "Comment l'action relative à la notation de crédit de la Commune de Casablanca a-t-elle évolué jusqu'en novembre 2025 ?",
+      "expected_filenames": [
+        "07_Aide_Memoire_Mai_2025_FR.pdf",
+        "08_ISR_Novembre_2025_Sequence_16.pdf"
+      ],
+      "anchor_terms": [
+        "Credit Rating",
+        "notation de crédit",
+        "Credit Rating Agency",
+        "agence de notation"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-temporal-03",
+      "category": "temporel",
+      "difficulty": "hard",
+      "query": "Retrace l'évolution de la date de clôture du programme depuis la date initiale jusqu'à l'extension décidée en 2026.",
+      "expected_filenames": [
+        "01_PAD_2017_FR_Programme_Initial.pdf",
+        "04_Restructuration_2021.pdf",
+        "05_Financement_Additionnel_2022.pdf",
+        "09_Restructuration_2026.pdf"
+      ],
+      "anchor_terms": [
+        "closing date",
+        "date de clôture",
+        "June 30, 2026",
+        "December 31, 2026",
+        "September 30, 2022"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-temporal-04",
+      "category": "temporel",
+      "difficulty": "hard",
+      "query": "Comment le taux de décaissement et l'avancement des résultats ont-ils évolué entre 2024, novembre 2025 et juin 2026 ?",
+      "expected_filenames": [
+        "06_ISR_2024_Sequence_14.pdf",
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "Disbursements",
+        "disbursement rate",
+        "DLI",
+        "results",
+        "décaissement"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-multidoc-01",
+      "category": "multi-document",
+      "difficulty": "hard",
+      "query": "Compare les priorités du programme initial de 2017 avec les nouvelles priorités introduites par le financement additionnel de 2022.",
+      "expected_filenames": [
+        "01_PAD_2017_FR_Programme_Initial.pdf",
+        "05_Financement_Additionnel_2022.pdf"
+      ],
+      "anchor_terms": [
+        "climate",
+        "climat",
+        "resilience",
+        "résilience",
+        "additional financing"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-multidoc-02",
+      "category": "multi-document",
+      "difficulty": "hard",
+      "query": "Quels problèmes persistent entre l'aide-mémoire de mai 2025, l'ISR de novembre 2025 et l'ISR de juin 2026 ?",
+      "expected_filenames": [
+        "07_Aide_Memoire_Mai_2025_FR.pdf",
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "retard",
+        "delay",
+        "pending",
+        "challenge",
+        "action",
+        "DLI"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-multidoc-03",
+      "category": "multi-document",
+      "difficulty": "hard",
+      "query": "Quelles différences majeures apparaissent entre la restructuration de 2021 et celle de 2026 concernant calendrier, résultats et allocations ?",
+      "expected_filenames": [
+        "04_Restructuration_2021.pdf",
+        "09_Restructuration_2026.pdf"
+      ],
+      "anchor_terms": [
+        "restructuring",
+        "closing date",
+        "results",
+        "allocation",
+        "reallocation"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-multidoc-04",
+      "category": "multi-document",
+      "difficulty": "hard",
+      "query": "Comment les documents 2022, 2025 et 2026 décrivent-ils l'intégration de la résilience climatique dans le programme ?",
+      "expected_filenames": [
+        "05_Financement_Additionnel_2022.pdf",
+        "07_Aide_Memoire_Mai_2025_FR.pdf",
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "climate action plan",
+        "climate resilience",
+        "plan d'action climat",
+        "résilience climatique",
+        "annual budgeting"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-governance-01",
+      "category": "gouvernance",
+      "difficulty": "medium",
+      "query": "Quel est le statut de la mise en place de la notation de crédit de la Commune de Casablanca et quelles responsabilités restent ouvertes ?",
+      "expected_filenames": [
+        "07_Aide_Memoire_Mai_2025_FR.pdf",
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "Credit Rating",
+        "Credit Rating Agency",
+        "notation de crédit",
+        "Responsibility",
+        "responsabilité"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-governance-02",
+      "category": "gouvernance",
+      "difficulty": "medium",
+      "query": "Quel est l'état de déploiement du système intégré de budgétisation et de comptabilité de la Commune ?",
+      "expected_filenames": [
+        "07_Aide_Memoire_Mai_2025_FR.pdf",
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "budgeting/accounting system",
+        "système intégré",
+        "budgétisation",
+        "comptabilité",
+        "deployment"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-governance-03",
+      "category": "gouvernance",
+      "difficulty": "hard",
+      "query": "Quels mécanismes de gouvernance et de reporting de performance sont attendus de la Commune dans les documents récents ?",
+      "expected_filenames": [
+        "05_Financement_Additionnel_2022.pdf",
+        "08_ISR_Novembre_2025_Sequence_16.pdf"
+      ],
+      "anchor_terms": [
+        "governance",
+        "performance analysis",
+        "periodic reports",
+        "reporting",
+        "budgetary and contract"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-governance-04",
+      "category": "gouvernance",
+      "difficulty": "hard",
+      "query": "Quelles responsabilités institutionnelles sont associées aux actions encore en retard dans les documents 2025-2026 ?",
+      "expected_filenames": [
+        "07_Aide_Memoire_Mai_2025_FR.pdf",
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "Responsibility",
+        "responsable",
+        "responsabilité",
+        "Timing",
+        "Status",
+        "action"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-planning-01",
+      "category": "planning",
+      "difficulty": "medium",
+      "query": "Quels DLI sont encore partiellement atteints ou en difficulté à l'approche de la clôture selon l'ISR de novembre 2025 ?",
+      "expected_filenames": [
+        "08_ISR_Novembre_2025_Sequence_16.pdf"
+      ],
+      "anchor_terms": [
+        "partially achieved",
+        "progressing with some challenges",
+        "DLI 2",
+        "DLI 7",
+        "DLI 12"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-planning-02",
+      "category": "planning",
+      "difficulty": "hard",
+      "query": "Quels jalons et actions étaient encore retardés dans l'aide-mémoire de mai 2025 et lesquels restent ouverts en 2026 ?",
+      "expected_filenames": [
+        "07_Aide_Memoire_Mai_2025_FR.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "retard",
+        "delayed",
+        "pending",
+        "échéance",
+        "action",
+        "milestone"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-planning-03",
+      "category": "planning",
+      "difficulty": "medium",
+      "query": "Pourquoi le calendrier du programme a-t-il été prolongé et quelles nouvelles dates de clôture ont été retenues ?",
+      "expected_filenames": [
+        "04_Restructuration_2021.pdf",
+        "05_Financement_Additionnel_2022.pdf",
+        "09_Restructuration_2026.pdf"
+      ],
+      "anchor_terms": [
+        "closing date",
+        "extension",
+        "extended",
+        "June 30, 2026",
+        "December 31, 2026"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-planning-04",
+      "category": "planning",
+      "difficulty": "hard",
+      "query": "Quels résultats nécessitent encore une sécurisation du calendrier après la restructuration de 2026 ?",
+      "expected_filenames": [
+        "09_Restructuration_2026.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "restructuring",
+        "remaining",
+        "delayed",
+        "results",
+        "closing date",
+        "DLR"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-finance-01",
+      "category": "budget-finance",
+      "difficulty": "medium",
+      "query": "Quel taux de décaissement est rapporté en novembre 2025 et quels résultats liés aux décaissements l'expliquent ?",
+      "expected_filenames": [
+        "08_ISR_Novembre_2025_Sequence_16.pdf"
+      ],
+      "anchor_terms": [
+        "77% disbursement rate",
+        "Disbursements",
+        "additional DLRs achieved",
+        "DLI"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-finance-02",
+      "category": "budget-finance",
+      "difficulty": "hard",
+      "query": "Comment le financement additionnel de 2022 modifie-t-il le cadre de dépenses et les allocations du programme ?",
+      "expected_filenames": [
+        "05_Financement_Additionnel_2022.pdf"
+      ],
+      "anchor_terms": [
+        "expenditure framework",
+        "Additional Financing",
+        "DLI allocation",
+        "expanded",
+        "climate"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-finance-03",
+      "category": "budget-finance",
+      "difficulty": "medium",
+      "query": "Quel est le statut du plan de mobilisation des recettes et de la condition de décaissement associée ?",
+      "expected_filenames": [
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "revenue mobilization action plan",
+        "disbursement condition",
+        "revenue",
+        "mobilisation des recettes"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-finance-04",
+      "category": "budget-finance",
+      "difficulty": "hard",
+      "query": "Comment l'exécution du budget d'investissement est-elle suivie dans les indicateurs récents du programme ?",
+      "expected_filenames": [
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "investment budget",
+        "budget",
+        "annual financial statements",
+        "on track",
+        "Percentage"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-risk-01",
+      "category": "risques",
+      "difficulty": "medium",
+      "query": "Quels risques climatiques justifient le renforcement de la résilience de Casablanca dans le financement additionnel de 2022 ?",
+      "expected_filenames": [
+        "05_Financement_Additionnel_2022.pdf"
+      ],
+      "anchor_terms": [
+        "climate change hotspots",
+        "climate related hazards",
+        "climate change and disaster risks",
+        "resilience"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-risk-02",
+      "category": "risques",
+      "difficulty": "hard",
+      "query": "Quels risques de mise en œuvre restent substantiels dans les ISR récents et comment sont-ils présentés ?",
+      "expected_filenames": [
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "SYSTEMATIC OPERATIONS RISK-RATING TOOL",
+        "Overall Risk Rating",
+        "Substantial",
+        "Risk Category"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-risk-03",
+      "category": "risques",
+      "difficulty": "hard",
+      "query": "Quels risques environnementaux et sociaux sont pris en compte lors du financement additionnel ?",
+      "expected_filenames": [
+        "05_Financement_Additionnel_2022.pdf"
+      ],
+      "anchor_terms": [
+        "Environmental Risk",
+        "Social Risk Management",
+        "ESSA",
+        "environmental",
+        "social"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-risk-04",
+      "category": "risques",
+      "difficulty": "hard",
+      "query": "Quels risques découlent des résultats encore incomplets et des restructurations répétées à l'approche de la clôture ?",
+      "expected_filenames": [
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "09_Restructuration_2026.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "challenges",
+        "restructuring",
+        "remaining",
+        "closing date",
+        "risk"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-results-01",
+      "category": "résultats",
+      "difficulty": "medium",
+      "query": "Quels DLI sont déclarés entièrement atteints dans l'ISR de novembre 2025 ?",
+      "expected_filenames": [
+        "08_ISR_Novembre_2025_Sequence_16.pdf"
+      ],
+      "anchor_terms": [
+        "4 are fully achieved",
+        "DLI 3, 4, 6 and 11",
+        "fully achieved"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-results-02",
+      "category": "résultats",
+      "difficulty": "hard",
+      "query": "Quels résultats sont encore partiellement atteints ou soumis à des difficultés selon les documents de 2025-2026 ?",
+      "expected_filenames": [
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "partially achieved",
+        "progressing with some challenges",
+        "remaining",
+        "DLI"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-results-03",
+      "category": "résultats",
+      "difficulty": "medium",
+      "query": "Quel est le statut du plan d'action climat de la Commune et comment doit-il influencer la budgétisation annuelle ?",
+      "expected_filenames": [
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "climate action plan",
+        "annual budgeting",
+        "developed by the municipality",
+        "plan d'action climat"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-results-04",
+      "category": "résultats",
+      "difficulty": "hard",
+      "query": "Comment les résultats liés à la mobilisation des recettes, à la gouvernance et au climat se combinent-ils dans la performance globale du programme ?",
+      "expected_filenames": [
+        "08_ISR_Novembre_2025_Sequence_16.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "revenue mobilization",
+        "governance",
+        "climate action plan",
+        "DLI",
+        "results"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-restruct-01",
+      "category": "restructuration",
+      "difficulty": "medium",
+      "query": "Quels changements de calendrier et de résultats ont été introduits par la restructuration de 2021 ?",
+      "expected_filenames": [
+        "04_Restructuration_2021.pdf"
+      ],
+      "anchor_terms": [
+        "Restructuring",
+        "closing date",
+        "results",
+        "changes",
+        "restructuration"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-restruct-02",
+      "category": "restructuration",
+      "difficulty": "hard",
+      "query": "Comment le financement additionnel de 2022 s'articule-t-il avec la restructuration du programme parent ?",
+      "expected_filenames": [
+        "05_Financement_Additionnel_2022.pdf"
+      ],
+      "anchor_terms": [
+        "complemented by the restructuring",
+        "parent Program",
+        "DLI#1",
+        "extension",
+        "June 30, 2026"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-restruct-03",
+      "category": "restructuration",
+      "difficulty": "hard",
+      "query": "Pourquoi une nouvelle restructuration est-elle proposée en 2026 et quels résultats ou allocations sont révisés ?",
+      "expected_filenames": [
+        "09_Restructuration_2026.pdf"
+      ],
+      "anchor_terms": [
+        "restructuring",
+        "reallocation",
+        "results",
+        "closing date",
+        "December 31, 2026"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-restruct-04",
+      "category": "restructuration",
+      "difficulty": "hard",
+      "query": "Quels engagements restent à finaliser après la restructuration de 2026 selon le dernier ISR disponible ?",
+      "expected_filenames": [
+        "09_Restructuration_2026.pdf",
+        "10_ISR_Juin_2026.pdf"
+      ],
+      "anchor_terms": [
+        "remaining",
+        "pending",
+        "restructuring",
+        "action",
+        "DLI",
+        "closing date"
+      ],
+      "answerable": true
+    },
+    {
+      "id": "pacc-noanswer-01",
+      "category": "information-absente",
+      "difficulty": "medium",
+      "query": "Quel est le taux de décaissement final certifié après la clôture définitive du programme en 2027 ?",
+      "expected_filenames": [],
+      "anchor_terms": [],
+      "answerable": false
+    },
+    {
+      "id": "pacc-noanswer-02",
+      "category": "information-absente",
+      "difficulty": "medium",
+      "query": "Quelle note de crédit finale a été officiellement attribuée à Casablanca en 2027 ?",
+      "expected_filenames": [],
+      "anchor_terms": [],
+      "answerable": false
+    },
+    {
+      "id": "pacc-noanswer-03",
+      "category": "information-absente",
+      "difficulty": "hard",
+      "query": "Quel est le bilan d'impact ex post du programme cinq ans après sa clôture ?",
+      "expected_filenames": [],
+      "anchor_terms": [],
+      "answerable": false
+    },
+    {
+      "id": "pacc-noanswer-04",
+      "category": "information-absente",
+      "difficulty": "medium",
+      "query": "Quel montant exact de pénalités contractuelles a été payé en 2027 pour les retards du programme ?",
+      "expected_filenames": [],
+      "anchor_terms": [],
+      "answerable": false
+    }
+  ]
+}

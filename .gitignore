@@ -1,22 +1,72 @@
-# Python virtual environments
-venv/
-.venv/
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env.local
+deployment/production.env
 
-# Python cache
+# Python
 __pycache__/
 *.py[cod]
+*.pyo
+.venv/
+venv/
+backend/.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
 
-# Environment variables
-.env
+# Node / Next.js
+node_modules/
+frontend/node_modules/
+.next/
+frontend/.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 
-# IDE
+# Runtime storage and local databases
+storage/
+backend/storage/
+*.sqlite
+*.sqlite3
+
+# IDE / OS
 .vscode/
 .idea/
-
-# Operating system
 .DS_Store
 Thumbs.db
+desktop.ini
 
-# Local datasets
-data/*
-!data/.gitkeep
+# Generated archives
+*.zip
+
+# --- Local / Production secrets ---
+.env
+deployment/production.env
+*.env.backup*
+*.before-*
+
+# --- Runtime / generated artifacts ---
+artifacts/backups/
+artifacts/*-backup-*/
+__pycache__/
+*.pyc
+.next/
+node_modules/
+
+# Production secrets
+deployment/production.env
+.env
+.env.local
+.env.production
+*.env.local

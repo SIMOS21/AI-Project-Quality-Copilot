@@ -1,0 +1,31 @@
+AI Project Quality Copilot - Final validation results
+Date: 2026-08-27
+
+== Backend pytest (excluding PostgreSQL-only marker) ==
+........................................................................ [ 20%]
+........................................................................ [ 41%]
+........................................................................ [ 62%]
+........................................................................ [ 83%]
+.........................................................                [100%]
+345 passed, 3 deselected in 19.70s
+
+== Focused Agent / evidence / Chat regressions ==
+.........................................                                [100%]
+41 passed in 0.08s
+
+== Python compileall ==
+PASS - 203 Python source files compiled
+
+== Alembic heads ==
+c4f1a8e9d203 (head)
+
+== FastAPI critical routes ==
+PASS - registered_routes=68 missing_critical=[]
+
+== Docker Compose YAML ==
+PASS - docker-compose.yml
+PASS - docker-compose.production.yml
+
+== Frontend TypeScript syntax / Next lock ==
+PASS - TS/TSX syntax files=82 parse_errors=0
+PASS - next package=15.5.21 lock_root=15.5.21 lock_node=15.5.21

@@ -1,0 +1,89 @@
+GLOBAL ENCODING CLEANUP
+============================================================
+
+Fichiers modifiés : 4
+Backup : C:\Users\ULTRA PC\OneDrive\Documents\Projects\PFA\ai-project-quality-copilot-release-008-production-final-ORCHESTRATED-CHAT-HARDENED\.encoding-backup-20260830-001718
+
+[FIXED] frontend\app\(app)\projects\[projectId]\actions\page.tsx
+[FIXED] frontend\app\(app)\projects\[projectId]\evaluation\page.tsx
+[FIXED] frontend\app\(app)\projects\[projectId]\agents\runs\[runId]\page.tsx
+[FIXED] backend\app\services\agent_service.py
+
+============================================================
+ÉLÉMENTS ENCORE SUSPECTS
+============================================================
+
+
+frontend\package-lock.json
+  L1756: "url": "https://github.com/chalk/ansi-styles?sponsor=1"
+  L2249: "url": "https://github.com/chalk/chalk?sponsor=1"
+  L3476: "url": "https://github.com/privatenumber/get-tsconfig?sponsor=1"
+  L5244: "url": "https://github.com/privatenumber/resolve-pkg-maps?sponsor=1"
+
+frontend\lib\api\chat.ts
+  L260: `${API_BASE_URL}/projects/${projectId}/chat/messages/${messageId}/export?format=${format}`,
+
+frontend\lib\api\evaluation.ts
+  L19: return apiRequest<EvaluationRun[]>(`/projects/${projectId}/evaluation/runs?page=1&page_size=20`);
+
+frontend\lib\api\governance.ts
+  L9: return apiRequest<SecurityAuditEvent[]>(`/projects/${projectId}/governance/audit?page=1&page_size=100`);
+
+frontend\components\auth\auth-gate.tsx
+  L15: router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+
+frontend\components\auth\auth-provider.tsx
+  L69: router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+
+frontend\app\(auth)\register\page.tsx
+  L57: router.replace("/login?registered=1");
+
+frontend\app\(app)\dashboard\page.tsx
+  L144: <Link href="/projects?create=1" className={buttonClassName("secondary", "md", "border-white/[0.15] bg-white text-slate-950 hover:bg-slate-100")}>
+  L169: action={canCreateProject ? <Link href="/projects?create=1" className={buttonClassName()}><Icon name="plus" size={16} />Créer un projet</Link> : undefined}
+
+frontend\app\(app)\projects\[projectId]\actions\page.tsx
+  L335: "Elle a été retir?e du plan opérationnel. Sa traçabilité reste conservée.",
+  L660: Retire cette action du plan opérationnel tout en conservant sa trace d?audit.
+  L697: description="L?action sera retirée des vues opérationnelles. Son historique restera conservé pour l?audit."
+  L698: confirmLabel="Supprimer l?action"
+
+frontend\app\(app)\projects\[projectId]\evaluation\page.tsx
+  L254: "Il sera retiré de l?historique actif. " +
+
+backend\README.md
+  L230: Invoke-RestMethod -Uri "http://localhost:8000/api/v1/users?page=1&page_size=20" `
+  L241: Invoke-RestMethod -Uri "http://localhost:8000/api/v1/projects?page=1&page_size=20" `
+  L340: -Uri "http://localhost:8000/api/v1/projects/$projectId/documents?document_type=audit_report&processing_status=uploaded" `
+  L473: -Uri "http://localhost:8000/api/v1/projects/$projectId/documents/$documentId/versions/1/chunks?page=1&page_size=50" `
+
+backend\tests\test_chat.py
+  L461: f"/api/v1/projects/{project_id}/chat/telemetry?days=7",
+  L1020: f"/api/v1/projects/{project_id}/chat/messages/{message_id}/export?format=docx",
+  L1028: f"/api/v1/projects/{project_id}/chat/messages/{message_id}/export?format=pdf",
+
+backend\tests\test_data_quality.py
+  L411: f"/api/v1/projects/{project_id}/data-quality/runs?page_size=1",
+
+backend\tests\test_documents.py
+  L490: f"/api/v1/projects/{project_id}/documents?processing_status=uploaded&page_size=1",
+  L498: f"/api/v1/projects/{project_id}/documents?processing_status=processed",
+  L521: f"/api/v1/projects/{project_id}/documents?search=quality&document_type=audit_report",
+  L566: f"/api/v1/projects/{project_id}/documents?is_active=false",
+
+backend\tests\test_document_processing.py
+  L219: "versions/1/chunks?page_size=10",
+  L239: "versions/1/chunks?page_size=20",
+  L284: "versions/1/chunks?page=1&page_size=1",
+
+backend\tests\test_projects.py
+  L249: response = client.get("/api/v1/projects?search=brake", headers=auth_headers(token))
+  L254: response = client.get("/api/v1/projects?search=AEROSPACE", headers=auth_headers(token))
+  L272: response = client.get("/api/v1/projects?status=active", headers=auth_headers(token))
+  L289: response = client.get("/api/v1/projects?page=1&page_size=2", headers=auth_headers(token))
+
+backend\tests\test_users_rbac.py
+  L224: response = client.get("/api/v1/users?page=1&page_size=3", headers=auth_headers(token))
+
+backend\app\services\agent_service.py
+  L138: "Une mission active doit d'abord ?tre annul?e "

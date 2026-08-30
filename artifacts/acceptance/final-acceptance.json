@@ -1,0 +1,132 @@
+﻿{
+    "release":  "008",
+    "alembic_head":  "c4f1a8e9d203",
+    "generated_at":  "2026-08-26T14:37:11.3364743+01:00",
+    "mode":  "production",
+    "passed":  24,
+    "warnings":  0,
+    "failed":  0,
+    "project_id":  "22224c5e-1c4e-4867-a3de-d067b715e20a",
+    "results":  [
+                    {
+                        "name":  "docker-compose-config",
+                        "status":  "PASS",
+                        "detail":  "valid production merged compose"
+                    },
+                    {
+                        "name":  "docker-services",
+                        "status":  "PASS",
+                        "detail":  "all required services running"
+                    },
+                    {
+                        "name":  "backend-liveness",
+                        "status":  "PASS",
+                        "detail":  "release=008"
+                    },
+                    {
+                        "name":  "backend-readiness",
+                        "status":  "PASS",
+                        "detail":  "database=ok redis=ok"
+                    },
+                    {
+                        "name":  "frontend-health-release",
+                        "status":  "PASS",
+                        "detail":  "release=008"
+                    },
+                    {
+                        "name":  "security-headers",
+                        "status":  "PASS",
+                        "detail":  "required API headers present"
+                    },
+                    {
+                        "name":  "alembic-head",
+                        "status":  "PASS",
+                        "detail":  "c4f1a8e9d203 (head)"
+                    },
+                    {
+                        "name":  "pgvector",
+                        "status":  "PASS",
+                        "detail":  "vector=0.8.5"
+                    },
+                    {
+                        "name":  "production-runtime-hard-gates",
+                        "status":  "PASS",
+                        "detail":  "production-hard-gates=ok"
+                    },
+                    {
+                        "name":  "clamav-connectivity",
+                        "status":  "PASS",
+                        "detail":  "clamav=tcp-ok"
+                    },
+                    {
+                        "name":  "external-ai-provider-smoke",
+                        "status":  "PASS",
+                        "detail":  "embedding=ok rerank=ok llm=ok"
+                    },
+                    {
+                        "name":  "provider-identity-consistency",
+                        "status":  "PASS",
+                        "detail":  "backend=worker; 008|nvidia_nim|nvidia/nemotron-3-embed-1b|2048|nvidia_nim|nvidia/llama-nemotron-rerank-vl-1b-v2|nvidia_nim|nvidia/nemotron-3-nano-30b-a3b|2800|none"
+                    },
+                    {
+                        "name":  "openapi-critical-routes",
+                        "status":  "PASS",
+                        "detail":  "11 critical routes present"
+                    },
+                    {
+                        "name":  "authentication",
+                        "status":  "PASS",
+                        "detail":  "authenticated"
+                    },
+                    {
+                        "name":  "project-project",
+                        "status":  "PASS",
+                        "detail":  "ok"
+                    },
+                    {
+                        "name":  "project-documents",
+                        "status":  "PASS",
+                        "detail":  "ok"
+                    },
+                    {
+                        "name":  "project-embeddings",
+                        "status":  "PASS",
+                        "detail":  "ok"
+                    },
+                    {
+                        "name":  "project-quality",
+                        "status":  "PASS",
+                        "detail":  "ok"
+                    },
+                    {
+                        "name":  "project-agents",
+                        "status":  "PASS",
+                        "detail":  "ok"
+                    },
+                    {
+                        "name":  "project-evaluation",
+                        "status":  "PASS",
+                        "detail":  "ok"
+                    },
+                    {
+                        "name":  "project-actions",
+                        "status":  "PASS",
+                        "detail":  "ok"
+                    },
+                    {
+                        "name":  "project-governance",
+                        "status":  "PASS",
+                        "detail":  "ok"
+                    },
+                    {
+                        "name":  "project-report-preview",
+                        "status":  "PASS",
+                        "detail":  "ok"
+                    },
+                    {
+                        "name":  "project-acceptance",
+                        "status":  "PASS",
+                        "detail":  "ok"
+                    }
+                ]
+}

@@ -1,0 +1,91 @@
+# Task 008 production-like override.
+# Usage:
+# docker compose --env-file deployment/production.env \
+#   -f docker-compose.yml -f docker-compose.production.yml \
+#   --profile security up -d --build
+
+services:
+  db:
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  redis:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  clamav:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  backend:
+    environment:
+      APP_RELEASE: ${APP_RELEASE:-008}
+      ENVIRONMENT: production
+      DEBUG: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
+      FILE_SECURITY_SCAN_ENABLED: "true"
+      FILE_SECURITY_CLAMAV_MODE: required
+      CHAT_QUOTA_ENABLED: "true"
+      CHAT_QUOTA_FAIL_OPEN: "false"
+      AGENT_ASYNC_ENABLED: "true"
+      CHAT_SEMANTIC_CACHE_FAIL_OPEN: "false"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    stop_grace_period: 30s
+
+  agent-worker:
+    environment:
+      APP_RELEASE: ${APP_RELEASE:-008}
+      ENVIRONMENT: production
+      DEBUG: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
+      FILE_SECURITY_SCAN_ENABLED: "true"
+      FILE_SECURITY_CLAMAV_MODE: required
+      CHAT_QUOTA_ENABLED: "true"
+      CHAT_QUOTA_FAIL_OPEN: "false"
+      AGENT_ASYNC_ENABLED: "true"
+      CHAT_SEMANTIC_CACHE_FAIL_OPEN: "false"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    stop_grace_period: 60s
+
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?NEXT_PUBLIC_API_BASE_URL is required}
+        NEXT_PUBLIC_APP_RELEASE: ${APP_RELEASE:-008}
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?NEXT_PUBLIC_API_BASE_URL is required}
+      NEXT_PUBLIC_APP_RELEASE: ${APP_RELEASE:-008}
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    stop_grace_period: 20s
